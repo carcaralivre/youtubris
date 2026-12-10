@@ -8,7 +8,7 @@
 - Tags: youtube, shorts, limpar, miniaturas
 - Licença: GNU Affero General Public License v3.0 (a mesma do ImprovedTube, de onde vêm partes do código)
 - Site: (repositório, se criar) · Suporte: (seu e-mail)
-- Ícone: `icone-128.png`
+- Ícone: `icons/youtubris.png` (o mesmo ícone da extensão instalada)
 - Capturas: 1) página inicial do YouTube com 3 miniaturas por linha e sem Shorts · 2) página de opções com a contagem de vídeos vistos (você tira)
 
 ## Descrição
