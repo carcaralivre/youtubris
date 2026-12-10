@@ -66,3 +66,58 @@ ytd-rich-shelf-renderer,
   --ytd-rich-grid-items-per-row: 3 !important;
   --ytd-rich-grid-item-min-width: 220px !important;
 }
+
+/* Mark new subscription content as seen. */
+
+.ytb-guide-heading {
+  display: flex;
+  align-items: center;
+}
+
+.ytb-guide-heading > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.ytb-guide-heading button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  height: 32px;
+  margin-inline: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--yt-spec-text-primary);
+  cursor: pointer;
+}
+
+.ytb-guide-heading button::before {
+  content: "";
+  width: 6px;
+  height: 12px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.ytb-guide-heading button:hover:enabled {
+  background: var(--yt-spec-badge-chip-background);
+}
+
+.ytb-guide-heading button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.ytb-guide-heading button:disabled {
+  opacity: .6;
+  cursor: progress;
+}
+
+.ytb-guide-actions [role="status"]:not(:empty) {
+  margin: 4px 12px;
+  color: var(--yt-spec-text-secondary);
+  font-size: 1.2rem;
+}
