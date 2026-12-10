@@ -22,12 +22,12 @@ Versão enxuta do ImprovedTube, só com as funções que uso, sempre ligadas:
 - Não reproduz vídeos ao passar o mouse nas miniaturas; as prévias que ainda tocarem ficam sem som.
 - Mostra 3 miniaturas por linha.
 - Esconde a barra de rolagem, o rodapé da barra lateral e os banners de promoção.
-- Registra cada vídeo assistido, para o histórico importado do ImprovedTube continuar crescendo.
+- Registra cada vídeo aberto em uma página de reprodução, para o histórico importado do ImprovedTube continuar crescendo.
 
 Uso: funciona sozinha no youtube.com. Para trazer o histórico de vídeos vistos do ImprovedTube, exporte as configurações dele e importe o .json em about:addons → Youtubris → Opções.
 
-Os vídeos vistos ficam só no seu navegador. Nenhum dado sai dele.
+O histórico de vídeos vistos fica no navegador. Com autorização nas opções, o botão em **Inscrições** envia comandos de visita aos canais e dados da sessão ao próprio YouTube.
 
 ## Notas ao revisor (English)
 
-Content script + stylesheet on www.youtube.com only. `styles.css` hides Shorts, sponsored/gaming shelves, hover previews; `content.js` tags the "Shorts" filter chip (text-only, no attribute), blocks hover playback, mutes previews, and records watched video IDs/titles in `storage.local` (same shape as ImprovedTube's export, which the options page can import). No network requests, no remote code. Not affiliated with YouTube; the name is a play on words, the listing says so. No build step.
+Content script + stylesheet on www.youtube.com only. `styles.css` hides Shorts, sponsored/gaming shelves, hover previews; `content.js` tags the "Shorts" filter chip (text-only, no attribute), blocks hover playback, mutes previews, and records watched video IDs/titles in `storage.local` (same shape as ImprovedTube's export, which the options page can import). The optional subscriptions action uses authenticated guide and browse requests to YouTube only after consent and a user click. It does not send the local watched history. No remote code. Not affiliated with YouTube; the name is a play on words, the listing says so. No build step.

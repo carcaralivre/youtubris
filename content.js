@@ -8,40 +8,34 @@ window.addEventListener("yt-navigate-start", setPath);
 window.addEventListener("yt-navigate-finish", setPath);
 window.addEventListener("popstate", setPath);
 
-// Watched videos: { [videoId]: { title } }, same shape as ImprovedTube's export.
-
-let watched = {};
-const ready = browser.storage.local.get({ watched: {} }).then(data => (watched = data.watched));
-browser.storage.onChanged.addListener(changes => {
-  if (changes.watched) watched = changes.watched.newValue ?? {};
-});
-
-function saveWatched() {
-  browser.storage.local.set({ watched });
+// Record visits to /watch and refresh titles once YouTube updates the page.
+function currentVideoId() {
+  const id = new URLSearchParams(location.search).get("v");
+  return location.pathname === "/watch" && id && /^[\w-]{11}$/.test(id) ? id : null;
 }
 
-function videoId(href) {
-  return href?.match(/(?:[?&]v=|\/shorts\/)([\w-]{11})/)?.[1] ?? null;
+function recordVideo(id, title) {
+  browser.runtime.sendMessage({ type: "record-video", id, title }).catch(() => {
+    console.warn("Youtubris: não foi possível gravar o vídeo visto.");
+  });
 }
 
-// Track watched videos: every /watch page gets recorded. The title can still be
-// the generic "YouTube" right after navigation, so it is refreshed shortly after.
+let titleTimer;
 
-async function track() {
-  if (location.pathname !== "/watch") return;
-  const id = videoId(location.href);
+function track() {
+  clearTimeout(titleTimer);
+  const id = currentVideoId();
   if (!id) return;
-  await ready;
-  watched[id] = { title: document.title };
-  saveWatched();
-  setTimeout(() => {
-    if (videoId(location.href) === id && watched[id] && watched[id].title !== document.title) {
-      watched[id] = { title: document.title };
-      saveWatched();
-    }
+  const title = document.title;
+  recordVideo(id, title);
+  titleTimer = setTimeout(() => {
+    if (currentVideoId() === id && document.title !== title) recordVideo(id, document.title);
   }, 3000);
 }
+
+window.addEventListener("yt-navigate-start", () => clearTimeout(titleTimer));
 window.addEventListener("yt-navigate-finish", track);
+window.addEventListener("DOMContentLoaded", track, { once: true });
 
 // The "Shorts" filter chip (search results, home) carries no attribute, only
 // its text, so it is tagged here for styles.css to hide. YouTube fills the text
@@ -55,6 +49,7 @@ function tagShortsChip(chip) {
 }
 
 function tagShortsChips(root = document) {
+  if (root.matches?.(CHIP)) tagShortsChip(root);
   root.querySelectorAll(CHIP).forEach(tagShortsChip);
 }
 
