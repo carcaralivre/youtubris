@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Youtubris",
-  "version": "1.10",
+  "version": "2.0",
   "description": "Limpa o YouTube e guarda quais vídeos você já viu.",
   "browser_specific_settings": {
     "gecko": {
@@ -46,10 +46,7 @@
   "options_ui": {
     "page": "options.html"
   },
-  "icons": {
-    "48": "icons/youtubris.svg",
-    "96": "icons/youtubris.svg"
-  },
+  "icons": { "128": "icons/youtubris.png" },
   "background": {
     "scripts": [
       "history.js"
