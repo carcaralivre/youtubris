@@ -208,7 +208,19 @@ function addGuideButton(guide) {
     header.before(actions);
     heading.append(header, button);
     actions.append(heading, status);
+    new ResizeObserver(() => alignGuideButton(heading)).observe(heading);
   }
+}
+
+// Center the check over the column of new-content dots.
+function alignGuideButton(heading) {
+  const section = heading.closest(GUIDE_SECTION);
+  const dot = section?.querySelector("ytd-guide-entry-renderer[line-end-style=dot] #newness-dot");
+  const dotBox = dot?.getBoundingClientRect();
+  const box = heading.getBoundingClientRect();
+  if (!dotBox?.width || !box.width) return;
+  const end = Math.max(-8, Math.round(box.right - (dotBox.left + dotBox.width / 2) - 16));
+  heading.style.setProperty("--ytb-guide-check-end", `${end}px`);
 }
 
 const GUIDE = "ytd-guide-renderer";
@@ -223,9 +235,11 @@ function watchGuide(guide) {
     frame = requestAnimationFrame(() => {
       frame = null;
       addGuideButton(guide);
+      guide.querySelectorAll(".ytb-guide-heading").forEach(alignGuideButton);
     });
   }).observe(guide, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "is-header"] });
   addGuideButton(guide);
+  guide.querySelectorAll(".ytb-guide-heading").forEach(alignGuideButton);
 }
 
 new MutationObserver(mutations => {

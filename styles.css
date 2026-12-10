@@ -69,13 +69,22 @@ ytd-rich-shelf-renderer,
 
 /* Mark new subscription content as seen. */
 
+.ytb-guide-actions {
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 100%;
+}
+
 .ytb-guide-heading {
   display: flex;
   align-items: center;
+  width: 100%;
 }
 
 .ytb-guide-heading > :first-child {
-  flex: 1;
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
   min-width: 0;
 }
 
@@ -84,7 +93,7 @@ ytd-rich-shelf-renderer,
   place-items: center;
   flex: 0 0 32px;
   height: 32px;
-  margin-inline: 4px;
+  margin-inline: 4px var(--ytb-guide-check-end, 4px);
   padding: 0;
   border: 0;
   border-radius: 50%;
