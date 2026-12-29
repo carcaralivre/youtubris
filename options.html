@@ -7,19 +7,29 @@
     :root { color-scheme: light dark; font: message-box; }
     body { margin: 0; padding: 8px 0; display: grid; gap: 12px; }
     p { margin: 0; }
-    input[type="file"] { display: none; }
+    input[type="file"], [hidden] { display: none !important; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .actions > p { flex-basis: 100%; }
   </style>
 </head>
 <body>
   <p id="count"></p>
-  <div>
+  <div class="actions">
     <button id="import" type="button">Importar vídeos vistos…</button>
+    <button id="export" type="button">Exportar vídeos vistos</button>
+    <button id="clear" type="button">Limpar histórico…</button>
     <input id="file" type="file" accept=".json,application/json">
+  </div>
+  <div id="clear-confirm" class="actions" hidden>
+    <p>Apagar todos os vídeos vistos deste Firefox? Não dá para desfazer; exporte antes se quiser guardar uma cópia.</p>
+    <button id="clear-yes" type="button">Apagar tudo</button>
+    <button id="clear-no" type="button">Cancelar</button>
   </div>
   <p id="status" role="status"></p>
   <div>
     <p>Ao marcar os canais, o Youtubris envia ao YouTube os comandos de visita e os dados da sua sessão necessários para executá-los.</p>
     <button id="guide-consent" type="button">Autorizar marcação de canais…</button>
+    <button id="guide-revoke" type="button" hidden>Revogar autorização</button>
   </div>
   <p id="guide-status" role="status"></p>
   <script src="options.js"></script>

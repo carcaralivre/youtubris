@@ -10,55 +10,90 @@ function load(script, globals) {
   return context;
 }
 
-test("history serializes tabs and imports, preserves existing titles and recovers from write errors", async () => {
-  let handle;
-  let watched = { DDDDDDDDDDD: { title: "Existing" } };
-  let rejectWrite = false;
-  let writes = 0;
+function historyFixture(data = {}) {
   const root = "moz-extension://test/";
+  const fixture = { data, rejectWrite: false, writes: 0, incognito: false };
+  let handle;
+  const pick = keys => keys === null ? data : Object.fromEntries([keys].flat().filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
   load("../history.js", {
+    console: { warn() {} },
     browser: {
       storage: { local: {
-        get: async () => ({ watched: structuredClone(watched) }),
-        set: async data => {
-          if (rejectWrite) throw new Error("Disk error");
-          watched = structuredClone(data.watched);
-          writes++;
+        get: async keys => structuredClone(pick(keys)),
+        set: async changes => {
+          if (fixture.rejectWrite) throw new Error("Disk error");
+          Object.assign(data, structuredClone(changes));
+          fixture.writes++;
         },
+        remove: async keys => { for (const key of [keys].flat()) delete data[key]; },
       } },
-      runtime: {
-        id: "test",
-        getURL: path => root + path,
-        onMessage: { addListener: callback => { handle = callback; } },
-      },
+      runtime: { id: "test", getURL: path => root + path, onMessage: { addListener: callback => { handle = callback; } } },
     },
   });
-  let incognito = false;
-  const record = (id, title = id) => handle({ type: "record-video", id, title }, {
-    id: "test", tab: { incognito }, frameId: 0, url: "https://www.youtube.com/watch",
+  fixture.options = (type, extra) => handle({ type, ...extra }, { id: "test", url: root + "options.html" });
+  fixture.record = (id, title = id) => handle({ type: "record-video", id, title }, {
+    id: "test", tab: { incognito: fixture.incognito }, frameId: 0, url: "https://www.youtube.com/watch",
   });
-  await Promise.all([
-    record("AAAAAAAAAAA"),
-    record("BBBBBBBBBBB"),
-    handle({ type: "import-history", watched: {
-      CCCCCCCCCCC: { title: "Imported" },
-      DDDDDDDDDDD: { title: "Duplicate" },
-    } }, { id: "test", url: root + "options.html" }),
+  fixture.page = type => handle({ type }, { id: "test", tab: {}, frameId: 0, url: "https://www.youtube.com/watch" });
+  return fixture;
+}
+const id = letter => letter.repeat(11);
+
+test("history serializes tabs and imports, preserves existing titles and recovers from write errors", async () => {
+  const history = historyFixture({ [`v:${id("D")}`]: "Existing", [`v:${id("E")}`]: "YouTube" });
+  const [, , result] = await Promise.all([
+    history.record(id("A")),
+    history.record(id("B")),
+    history.options("import-history", { watched: {
+      [id("C")]: { title: "Imported" }, [id("D")]: { title: "Duplicate" }, [id("E")]: { title: "Named" }, undefined: { title: "x" },
+    } }),
   ]);
-  assert.deepEqual(Object.keys(watched).sort(), ["AAAAAAAAAAA", "BBBBBBBBBBB", "CCCCCCCCCCC", "DDDDDDDDDDD"]);
-  assert.equal(watched.DDDDDDDDDDD.title, "Existing");
-  const before = writes;
-  assert.equal(await record("DDDDDDDDDDD", "Existing"), 0);
-  assert.equal(await record("DDDDDDDDDDD", "YouTube"), 0);
-  assert.equal(writes, before);
-  rejectWrite = true;
-  await assert.rejects(record("EEEEEEEEEEE"), /Disk error/);
-  rejectWrite = false;
-  await record("FFFFFFFFFFF");
-  assert.equal(watched.FFFFFFFFFFF.title, "FFFFFFFFFFF");
-  incognito = true;
-  await record("GGGGGGGGGGG");
-  assert.equal(Object.hasOwn(watched, "GGGGGGGGGGG"), false);
+  assert.deepEqual({ ...result }, { added: 1, valid: 3, skipped: 1 });
+  assert.equal(await history.options("count-history"), 5);
+  assert.equal(history.data[`v:${id("D")}`], "Existing");
+  assert.equal(history.data[`v:${id("E")}`], "Named");
+  const before = history.writes;
+  await history.record(id("D"), "Existing");
+  await history.record(id("D"), "YouTube");
+  assert.equal(history.writes, before);
+  history.rejectWrite = true;
+  await assert.rejects(history.record(id("F")), /Disk error/);
+  history.rejectWrite = false;
+  await history.record(id("G"));
+  assert.equal(history.data[`v:${id("G")}`], id("G"));
+  history.incognito = true;
+  await history.record(id("H"));
+  assert.equal(Object.hasOwn(history.data, `v:${id("H")}`), false);
+});
+
+test("history moves the single map of older versions to one key per video", async () => {
+  const history = historyFixture({
+    [`v:${id("A")}`]: "Newer",
+    watched: { [id("A")]: { title: "Older" }, [id("B")]: { title: "B" }, [id("C")]: {}, undefined: { title: "x" } },
+  });
+  assert.equal(await history.options("count-history"), 3);
+  assert.deepEqual(history.data, { [`v:${id("A")}`]: "Newer", [`v:${id("B")}`]: "B", [`v:${id("C")}`]: "YouTube" });
+});
+
+test("history keeps the old map when the move fails", async () => {
+  const watched = { [id("A")]: { title: "A" } };
+  const history = historyFixture({ watched });
+  history.rejectWrite = true;
+  assert.equal(await history.options("count-history"), 0);
+  assert.deepEqual(history.data, { watched });
+});
+
+test("history export can be cleared and imported back, only from the options page", async () => {
+  const history = historyFixture({ [`v:${id("A")}`]: "A", [`v:${id("B")}`]: "B" });
+  assert.equal(history.page("clear-history"), undefined);
+  assert.equal(history.page("export-history"), undefined);
+  const before = structuredClone(history.data);
+  const copy = JSON.parse(JSON.stringify(await history.options("export-history")));
+  assert.deepEqual(copy, { watched: { [id("A")]: { title: "A" }, [id("B")]: { title: "B" } } });
+  await history.options("clear-history");
+  assert.deepEqual(history.data, {});
+  await history.options("import-history", copy);
+  assert.deepEqual(history.data, before);
 });
 
 test("history waits for the new page's title and drops the notification count", () => {
@@ -253,46 +288,52 @@ test("guide stops on authorization errors and rate limits", async () => {
   }
 });
 
-test("options reject malformed imports and distinguish storage failure", async () => {
+test("options explain import problems, confirm before clearing and revoke consent", async () => {
   const fields = new Map();
   const document = { getElementById(id) {
     if (!fields.has(id)) {
-      fields.set(id, { addEventListener(name, handler) { this[name] = handler; } });
+      fields.set(id, { focus() {}, addEventListener(name, handler) { this[name] = handler; } });
     }
     return fields.get(id);
   } };
-  let writes = 0;
-  let imported;
-  let failing = true;
+  const sent = [];
+  let reply = async () => 0;
   load("../options.js", {
     document,
     browser: {
-      storage: { local: { get: async () => ({ watched: {} }) }, onChanged: { addListener() {} } },
-      runtime: { sendMessage: async message => {
-        writes++;
-        if (failing) throw new Error("Disk error");
-        imported = Object.keys(message.watched);
-        return imported.length;
-      } },
-      permissions: { contains: async () => true },
+      storage: { onChanged: { addListener() {} } },
+      runtime: { sendMessage: message => { sent.push(message.type); return reply(message); } },
+      permissions: { contains: async () => true, remove: async () => true },
     },
   });
   const file = fields.get("file");
-  file.files = [{ size: 12, text: async () => '{"watched":[]}' }];
-  await file.change();
-  assert.equal(writes, 0);
-  assert.match(fields.get("status").textContent, /histórico inválido/);
-  file.files = [{ size: 64, text: async () => '{"watched":{"AAAAAAAAAAA":{"title":"Video"}}}' }];
-  await file.change();
-  assert.equal(writes, 1);
-  assert.match(fields.get("status").textContent, /gravar o histórico/);
+  const status = fields.get("status");
+  const choose = async text => { file.files = [{ size: text.length, text: async () => text }]; await file.change(); };
+  await choose("{");
+  assert.match(status.textContent, /JSON válido/);
+  assert.equal(sent.includes("import-history"), false);
+  reply = async () => ({ added: 0, valid: 0, skipped: 0 });
+  await choose('{"watched":[]}');
+  assert.match(status.textContent, /histórico inválido/);
+  reply = async () => { throw new Error("Disk error"); };
+  await choose('{"watched":{}}');
+  assert.match(status.textContent, /gravar o histórico/);
   assert.equal(fields.get("import").disabled, false);
-  failing = false;
-  file.files = [{ size: 64, text: async () => '{"watched":{"AAAAAAAAAAA":{"title":"Video"},"undefined":{"title":"x"}}}' }];
-  await file.change();
-  assert.equal(imported.join(), "AAAAAAAAAAA");
-  assert.match(fields.get("status").textContent, /1 vídeo importado.*ignoradas: 1/);
+  reply = async () => ({ added: 1, valid: 1, skipped: 1 });
+  await choose('{"watched":{}}');
+  assert.match(status.textContent, /1 vídeo importado.*ignoradas: 1/);
+
+  sent.length = 0;
+  fields.get("clear").click();
+  assert.equal(fields.get("clear-confirm").hidden, false);
+  assert.equal(sent.length, 0);
+  await fields.get("clear-yes").click();
+  assert.deepEqual(sent, ["clear-history"]);
+
   assert.equal(fields.get("guide-consent").hidden, true);
+  await fields.get("guide-revoke").click();
+  assert.equal(fields.get("guide-consent").hidden, false);
+  assert.match(fields.get("guide-status").textContent, /revogada/);
 });
 
 test("Shorts filter detects a chip inserted as the root of a mutation", () => {
