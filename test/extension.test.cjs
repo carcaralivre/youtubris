@@ -25,7 +25,8 @@ function historyFixture(data = {}) {
           Object.assign(data, structuredClone(changes));
           fixture.writes++;
         },
-        remove: async keys => { for (const key of [keys].flat()) delete data[key]; },
+        remove: async key => { delete data[key]; },
+        clear: async () => { for (const key of Object.keys(data)) delete data[key]; },
       } },
       runtime: { id: "test", getURL: path => root + path, onMessage: { addListener: callback => { handle = callback; } } },
     },
@@ -40,7 +41,7 @@ function historyFixture(data = {}) {
 const id = letter => letter.repeat(11);
 
 test("history serializes tabs and imports, preserves existing titles and recovers from write errors", async () => {
-  const history = historyFixture({ [`v:${id("D")}`]: "Existing", [`v:${id("E")}`]: "YouTube" });
+  const history = historyFixture({ "w:D": { [id("D")]: "Existing" }, "w:E": { [id("E")]: "YouTube" } });
   const [, , result] = await Promise.all([
     history.record(id("A")),
     history.record(id("B")),
@@ -50,8 +51,8 @@ test("history serializes tabs and imports, preserves existing titles and recover
   ]);
   assert.deepEqual({ ...result }, { added: 1, valid: 3, skipped: 1 });
   assert.equal(await history.options("count-history"), 5);
-  assert.equal(history.data[`v:${id("D")}`], "Existing");
-  assert.equal(history.data[`v:${id("E")}`], "Named");
+  assert.equal(history.data["w:D"][id("D")], "Existing");
+  assert.equal(history.data["w:E"][id("E")], "Named");
   const before = history.writes;
   await history.record(id("D"), "Existing");
   await history.record(id("D"), "YouTube");
@@ -60,19 +61,21 @@ test("history serializes tabs and imports, preserves existing titles and recover
   await assert.rejects(history.record(id("F")), /Disk error/);
   history.rejectWrite = false;
   await history.record(id("G"));
-  assert.equal(history.data[`v:${id("G")}`], id("G"));
+  assert.equal(history.data["w:G"][id("G")], id("G"));
   history.incognito = true;
   await history.record(id("H"));
-  assert.equal(Object.hasOwn(history.data, `v:${id("H")}`), false);
+  assert.equal(Object.hasOwn(history.data, "w:H"), false);
 });
 
-test("history moves the single map of older versions to one key per video", async () => {
+test("history moves the single map of older versions into slices", async () => {
   const history = historyFixture({
-    [`v:${id("A")}`]: "Newer",
-    watched: { [id("A")]: { title: "Older" }, [id("B")]: { title: "B" }, [id("C")]: {}, undefined: { title: "x" } },
+    "w:A": { [id("A")]: "Newer" },
+    watched: { [id("A")]: { title: "Older" }, [id("B")]: { title: "B" }, [id("C")]: {}, constructor: { title: "Id" }, undefined: { title: "x" } },
   });
-  assert.equal(await history.options("count-history"), 3);
-  assert.deepEqual(history.data, { [`v:${id("A")}`]: "Newer", [`v:${id("B")}`]: "B", [`v:${id("C")}`]: "YouTube" });
+  assert.equal(await history.options("count-history"), 4);
+  assert.deepEqual(history.data, {
+    "w:A": { [id("A")]: "Newer" }, "w:B": { [id("B")]: "B" }, "w:C": { [id("C")]: "YouTube" }, "w:c": { constructor: "Id" },
+  });
 });
 
 test("history keeps the old map when the move fails", async () => {
@@ -84,7 +87,7 @@ test("history keeps the old map when the move fails", async () => {
 });
 
 test("history export can be cleared and imported back, only from the options page", async () => {
-  const history = historyFixture({ [`v:${id("A")}`]: "A", [`v:${id("B")}`]: "B" });
+  const history = historyFixture({ "w:A": { [id("A")]: "A" }, "w:B": { [id("B")]: "B" } });
   assert.equal(history.page("clear-history"), undefined);
   assert.equal(history.page("export-history"), undefined);
   const before = structuredClone(history.data);

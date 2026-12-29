@@ -1,7 +1,9 @@
-// The background script is the only one that touches the stored history: one
-// "v:<id>" key per video holding its title, so a visit writes a single entry.
+// The background script is the only one that touches the stored history. It is
+// split by the first character of the video id into up to 64 "w:<character>"
+// keys, each a { id: title } map: a visit rewrites a small slice, and reading
+// or converting everything stays fast (one key per video took 13 s for 50,000).
 const VIDEO_ID = /^[\w-]{11}$/;
-const VIDEO_KEY = "v:";
+const SLICE = "w:";
 const UNTITLED = "YouTube";
 const GUIDE_DATA = ["websiteContent", "websiteActivity"];
 const storage = browser.storage.local;
@@ -14,56 +16,54 @@ function enqueue(operation) {
   return result;
 }
 
-async function videoKeys() {
-  // storage.local.getKeys() only exists from Firefox 143 on.
-  const keys = storage.getKeys ? await storage.getKeys() : Object.keys(await storage.get(null));
-  return keys.filter(key => key.startsWith(VIDEO_KEY));
+async function readHistory() {
+  const slices = Object.entries(await storage.get(null)).filter(([key]) => key.startsWith(SLICE));
+  return slices.flatMap(([, videos]) => Object.entries(videos));
 }
 
-// Versions up to 2.1 kept every video in a single "watched" map. It is only
-// removed once all of its videos are confirmed under their own keys.
+// Saves [id, title] pairs. An existing title is only replaced when `replace` is
+// set or it is still missing. Returns how many videos are new.
+async function saveVideos(videos, replace) {
+  const slices = await storage.get([...new Set(videos.map(([id]) => SLICE + id[0]))]);
+  const changed = {};
+  let added = 0;
+  for (const [id, title] of videos) {
+    const key = SLICE + id[0];
+    const slice = slices[key] ??= {};
+    const saved = Object.hasOwn(slice, id) ? slice[id] : undefined;
+    if (saved === undefined) added++;
+    else if (saved === title || title === UNTITLED || !(replace || saved === UNTITLED)) continue;
+    slice[id] = title;
+    changed[key] = slice;
+  }
+  if (Object.keys(changed).length) await storage.set(changed);
+  return added;
+}
+
+// Versions up to 2.1 kept everything in a single "watched" map. It is only
+// removed once all of its videos are confirmed in the new place.
 async function migrate() {
   const { watched } = await storage.get("watched");
   if (!watched) return;
   const videos = Object.entries(watched)
     .filter(([id]) => VIDEO_ID.test(id))
-    .map(([id, entry]) => [VIDEO_KEY + id, typeof entry?.title === "string" ? entry.title : UNTITLED]);
-  const keys = videos.map(([key]) => key);
-  const existing = await storage.get(keys);
-  await storage.set(Object.fromEntries(videos.filter(([key]) => !Object.hasOwn(existing, key))));
-  const saved = await storage.get(keys);
-  if (Object.keys(saved).length !== keys.length) throw new Error("Incomplete migration");
+    .map(([id, entry]) => [id, typeof entry?.title === "string" ? entry.title : UNTITLED]);
+  await saveVideos(videos, false);
+  const saved = new Set((await readHistory()).map(([id]) => id));
+  if (!videos.every(([id]) => saved.has(id))) throw new Error("Incomplete migration");
   await storage.remove("watched");
-}
-
-async function recordVideo(id, title) {
-  const key = VIDEO_KEY + id;
-  const { [key]: saved } = await storage.get(key);
-  if (saved === title || (saved !== undefined && title === UNTITLED)) return;
-  await storage.set({ [key]: title });
 }
 
 // Accepts ImprovedTube's export and ours. Saved titles win over imported ones.
 async function importHistory(watched) {
   const entries = watched && typeof watched === "object" && !Array.isArray(watched) ? Object.entries(watched) : [];
   const valid = entries.filter(([id, entry]) => VIDEO_ID.test(id) && typeof entry?.title === "string");
-  const existing = await storage.get(valid.map(([id]) => VIDEO_KEY + id));
-  const changes = {};
-  let added = 0;
-  for (const [id, { title }] of valid) {
-    const key = VIDEO_KEY + id;
-    const saved = existing[key];
-    if (saved === undefined) added++;
-    else if (saved !== UNTITLED || title === UNTITLED) continue;
-    changes[key] = title;
-  }
-  if (Object.keys(changes).length) await storage.set(changes);
+  const added = await saveVideos(valid.map(([id, { title }]) => [id, title]), false);
   return { added, valid: valid.length, skipped: entries.length - valid.length };
 }
 
 async function exportHistory() {
-  const videos = Object.entries(await storage.get(null)).filter(([key]) => key.startsWith(VIDEO_KEY));
-  return { watched: Object.fromEntries(videos.map(([key, title]) => [key.slice(VIDEO_KEY.length), { title }])) };
+  return { watched: Object.fromEntries((await readHistory()).map(([id, title]) => [id, { title }])) };
 }
 
 enqueue(migrate).catch(() => console.warn("Youtubris: não foi possível converter o histórico."));
@@ -76,15 +76,15 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === "record-video" && youtube && !sender.tab.incognito &&
       typeof message.id === "string" && VIDEO_ID.test(message.id) &&
       typeof message.title === "string") {
-    return enqueue(() => recordVideo(message.id, message.title));
+    return enqueue(() => saveVideos([[message.id, message.title]], true));
   }
 
   if (sender.url === browser.runtime.getURL("options.html")) {
     switch (message?.type) {
-      case "count-history": return enqueue(async () => (await videoKeys()).length);
+      case "count-history": return enqueue(async () => (await readHistory()).length);
       case "import-history": return enqueue(() => importHistory(message.watched));
       case "export-history": return enqueue(exportHistory);
-      case "clear-history": return enqueue(async () => storage.remove(["watched", ...await videoKeys()]));
+      case "clear-history": return enqueue(() => storage.clear());
     }
   }
 
