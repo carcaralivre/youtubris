@@ -2,6 +2,7 @@ name: Check extension
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:

@@ -150,10 +150,11 @@ async function markGuide(button, status, section) {
     return;
   }
   markingGuide = true;
-  button.disabled = true;
+  button.ariaDisabled = "true"; // Unlike disabled, keeps the keyboard focus.
   status.ariaBusy = "true"; // Screen readers get the result, not every channel.
   status.textContent = "Consultando inscrições…";
   let pending = [];
+  let late = false;
   const deadline = Date.now() + GUIDE_BATCH_MS;
 
   try {
@@ -167,7 +168,8 @@ async function markGuide(button, status, section) {
     pending = [...entries].filter(([, entry]) => entry.presentationStyle === GUIDE_NEW);
 
     for (const [index, [, entry]] of pending.entries()) {
-      if (Date.now() > deadline) break;
+      late = Date.now() > deadline;
+      if (late) break;
       status.textContent = `Abrindo canal ${index + 1} de ${pending.length}…`;
       const { browseEndpoint, clickTrackingParams } = entry.navigationEndpoint;
       const { browseId, params } = browseEndpoint;
@@ -187,7 +189,9 @@ async function markGuide(button, status, section) {
       status.textContent = `${pending.length - remaining.length} canais confirmados. Recarregue para atualizar a barra lateral.`;
       return;
     }
-    status.textContent = remaining.length
+    status.textContent = remaining.length && late
+      ? `Faltam ${remaining.length} de ${pending.length} canais. Clique de novo para continuar.`
+      : remaining.length
       ? `Sem confirmação para ${remaining.length} de ${pending.length} canais.`
       : pending.length ? "Canais marcados como vistos." : "Nenhum canal com novidades.";
     if (!remaining.length) {
@@ -200,7 +204,7 @@ async function markGuide(button, status, section) {
       : guideFailure(error);
   } finally {
     markingGuide = false;
-    button.disabled = false;
+    button.ariaDisabled = "false";
     status.ariaBusy = "false";
   }
 }
@@ -214,8 +218,11 @@ function addGuideButton(guide) {
     if (!section || !header || !section.contains(header) || header.closest(".ytb-guide-heading")) continue;
     for (const actions of section.querySelectorAll(".ytb-guide-actions")) {
       if (actions.querySelector(GUIDE_LINK)) continue;
-      // YouTube reused the header for another entry: hand it back.
-      actions.replaceWith(actions.querySelector(".ytb-guide-heading").firstElementChild);
+      // YouTube reused the header for another entry: hand it back, unless
+      // YouTube already took it.
+      const [reused] = actions.querySelector(".ytb-guide-heading").children;
+      if (reused.dataset.ytbCheck === undefined) actions.replaceWith(reused);
+      else actions.remove();
     }
 
     const actions = document.createElement("div");
@@ -224,12 +231,13 @@ function addGuideButton(guide) {
     heading.className = "ytb-guide-heading";
     const button = document.createElement("button");
     button.type = "button";
+    button.dataset.ytbCheck = "";
     button.title = GUIDE_LABEL;
     button.setAttribute("aria-label", GUIDE_LABEL);
     const status = document.createElement("div");
     status.setAttribute("role", "status");
     button.addEventListener("click", async event => {
-      if (!event.isTrusted) return;
+      if (!event.isTrusted || button.ariaDisabled === "true") return;
       try {
         if (!navigator.locks) {
           await markGuide(button, status, section);

@@ -1,34 +1,34 @@
-const count = document.getElementById("count");
-const status = document.getElementById("status");
-const file = document.getElementById("file");
-const importButton = document.getElementById("import");
+const $ = id => document.getElementById(id);
+const status = $("status");
 const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
+const send = (type, data) => browser.runtime.sendMessage({ type, ...data });
+const videos = (n, one, many) => n === 1 ? `1 ${one}` : `${n.toLocaleString("pt-BR")} ${many}`;
 
 async function load() {
   try {
-    const { watched } = await browser.storage.local.get({ watched: {} });
-    const n = Object.keys(watched).length;
-    count.textContent = n === 1 ? "1 vídeo marcado como visto." : `${n.toLocaleString("pt-BR")} vídeos marcados como vistos.`;
+    const n = await send("count-history");
+    $("count").textContent = videos(n, "vídeo marcado como visto.", "vídeos marcados como vistos.");
+    $("export").disabled = $("clear").disabled = !n;
   } catch {
-    count.textContent = "Não foi possível ler o histórico.";
+    $("count").textContent = "Não foi possível ler o histórico.";
   }
 }
 load();
 browser.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.watched) load();
+  if (area === "local") load();
 });
 
-importButton.addEventListener("click", () => file.click());
-file.addEventListener("change", async () => {
-  const selected = file.files[0];
+$("import").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", async () => {
+  const selected = $("file").files[0];
   if (!selected) return;
-  file.value = "";
+  $("file").value = "";
   if (selected.size > MAX_IMPORT_BYTES) {
     status.textContent = "O arquivo excede o limite de 32 MiB.";
     return;
   }
 
-  importButton.disabled = true;
+  $("import").disabled = true;
   try {
     let text;
     try {
@@ -46,42 +46,77 @@ file.addEventListener("change", async () => {
       return;
     }
 
-    // ImprovedTube can export a few broken entries; they don't void the rest.
-    const entries = watched && typeof watched === "object" && !Array.isArray(watched) ? Object.entries(watched) : [];
-    const valid = entries.filter(([id, entry]) => /^[\w-]{11}$/.test(id) && typeof entry?.title === "string");
-    if (!valid.length) {
+    const { added, valid, skipped } = await send("import-history", { watched });
+    if (!valid) {
       status.textContent = "O arquivo contém um histórico inválido.";
       return;
     }
-
-    const added = await browser.runtime.sendMessage({ type: "import-history", watched: Object.fromEntries(valid) });
-    status.textContent = added === 1 ? "1 vídeo importado." : `${added.toLocaleString("pt-BR")} vídeos importados.`;
-    const skipped = entries.length - valid.length;
+    status.textContent = videos(added, "vídeo importado.", "vídeos importados.");
     if (skipped) status.textContent += ` Entradas inválidas ignoradas: ${skipped.toLocaleString("pt-BR")}.`;
   } catch {
     status.textContent = "Não foi possível gravar o histórico importado.";
   } finally {
-    importButton.disabled = false;
+    $("import").disabled = false;
   }
 });
 
-const guideConsent = document.getElementById("guide-consent");
-const guideStatus = document.getElementById("guide-status");
+$("export").addEventListener("click", async () => {
+  try {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(await send("export-history"))], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `youtubris-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    status.textContent = "Histórico exportado.";
+  } catch {
+    status.textContent = "Não foi possível exportar o histórico.";
+  }
+});
+
+function askClear(asking) {
+  $("clear-confirm").hidden = !asking;
+  $(asking ? "clear-no" : "clear").focus();
+}
+$("clear").addEventListener("click", () => askClear(true));
+$("clear-no").addEventListener("click", () => askClear(false));
+$("clear-yes").addEventListener("click", async () => {
+  askClear(false);
+  try {
+    await send("clear-history");
+    status.textContent = "Histórico apagado.";
+  } catch {
+    status.textContent = "Não foi possível apagar o histórico.";
+  }
+});
+
+const guideStatus = $("guide-status");
 const GUIDE_DATA = { data_collection: ["websiteContent", "websiteActivity"] };
 
 function showConsent(granted) {
-  guideConsent.hidden = granted;
+  $("guide-consent").hidden = granted;
+  $("guide-revoke").hidden = !granted;
   guideStatus.textContent = granted ? "Marcação de canais autorizada." : "";
 }
 
 browser.permissions.contains(GUIDE_DATA).then(showConsent, () => {});
 
-guideConsent.addEventListener("click", async () => {
+$("guide-consent").addEventListener("click", async () => {
   try {
     const granted = await browser.permissions.request(GUIDE_DATA);
     showConsent(granted);
     if (!granted) guideStatus.textContent = "Marcação de canais sem autorização.";
   } catch {
     guideStatus.textContent = "Não foi possível solicitar a autorização nesta versão do Firefox.";
+  }
+});
+
+$("guide-revoke").addEventListener("click", async () => {
+  try {
+    await browser.permissions.remove(GUIDE_DATA);
+    showConsent(false);
+    guideStatus.textContent = "Autorização revogada.";
+  } catch {
+    guideStatus.textContent = "Não foi possível revogar a autorização.";
   }
 });

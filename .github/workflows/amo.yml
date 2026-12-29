@@ -2,7 +2,7 @@ name: Publicar no AMO
 
 # Publica uma nova versão no addons.mozilla.org sempre que o manifest.json
 # muda na main. Lembre de aumentar o "version" no PR: o AMO recusa versões
-# repetidas. Também dá pra rodar na mão em Actions > Publicar no AMO.
+# repetidas. Também dá pra rodar na mão em Actions > Publicar no AMO, só na main.
 on:
   push:
     branches: [main]
@@ -16,6 +16,8 @@ permissions:
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
+    environment: amo
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

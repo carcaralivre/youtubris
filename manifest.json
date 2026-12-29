@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Youtubris",
-  "version": "2.1",
+  "version": "2.2",
   "description": "Limpa o YouTube e guarda quais vídeos você já viu.",
   "browser_specific_settings": {
     "gecko": {
@@ -19,7 +19,8 @@
     }
   },
   "permissions": [
-    "storage"
+    "storage",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "https://www.youtube.com/*"
@@ -31,7 +32,9 @@
       ],
       "exclude_matches": [
         "https://www.youtube.com/embed/*",
-        "https://www.youtube.com/tv*"
+        "https://www.youtube.com/tv",
+        "https://www.youtube.com/tv?*",
+        "https://www.youtube.com/tv/*"
       ],
       "css": [
         "styles.css"
