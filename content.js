@@ -42,7 +42,7 @@ window.addEventListener("DOMContentLoaded", track, { once: true });
 // after the chip is in the DOM and reuses chips between pages, so every change
 // inside a chip re-evaluates it.
 
-const CHIP = "yt-chip-cloud-chip-renderer";
+const CHIP = "yt-chip-cloud-chip-renderer, chip-view-model";
 
 function tagShortsChip(chip) {
   chip.toggleAttribute("data-ytb-shorts", chip.textContent.trim() === "Shorts");
@@ -66,13 +66,19 @@ window.addEventListener("yt-navigate-finish", () => tagShortsChips());
 // No video playback when hovering thumbnails.
 
 window.addEventListener("mouseenter", event => {
-  const selector = "#content.ytd-rich-item-renderer, #contents.ytd-item-section-renderer, #dismissible.ytd-compact-video-renderer";
+  const selector = "ytd-rich-item-renderer, yt-lockup-view-model, #contents.ytd-item-section-renderer, #dismissible.ytd-compact-video-renderer";
   if (event.composedPath().some(el => el.matches?.(selector))) event.stopImmediatePropagation();
 }, true);
 
-// Previews that still start are kept muted.
+// Previews that still start are kept muted and paused. A press or a navigation
+// suspends the pause, so the video being opened is left alone.
 
-const PREVIEW = "#inline-preview-player, ytd-video-preview, .ytd-video-preview, .ytp-inline-preview";
+let opening = false;
+window.addEventListener("pointerdown", () => { opening = true; }, true);
+window.addEventListener("yt-navigate-start", () => { opening = true; });
+window.addEventListener("yt-navigate-finish", () => { opening = false; });
+
+const PREVIEW = "#video-preview, #inline-preview-player, ytd-video-preview, .ytd-video-preview, .ytp-inline-preview";
 
 function mute(video) {
   if (!video.closest(PREVIEW)) return;
@@ -81,7 +87,13 @@ function mute(video) {
   video.ytbMuted = true;
   const remute = () => { if (!video.muted && video.closest(PREVIEW)) video.muted = true; };
   video.addEventListener("volumechange", remute);
-  video.addEventListener("play", remute);
+  const stop = () => {
+    remute();
+    if (!opening && video.closest(PREVIEW)) video.pause();
+  };
+  video.addEventListener("play", stop);
+  video.addEventListener("playing", stop);
+  if (!video.paused) stop();
 }
 
 new MutationObserver(mutations => {

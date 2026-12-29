@@ -83,7 +83,7 @@ test("history ignores malformed video URLs and drops stale title updates", () =>
   assert.equal(messages.length, 1);
 });
 
-function guideFixture({ consent = true, blockedStatus, failId } = {}) {
+function guideFixture({ consent = true, blockedStatus, failId, layout = "classic" } = {}) {
   const newStyle = "GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT";
   const entries = ["A", "B", "C"].map(letter => ({
     presentationStyle: newStyle,
@@ -96,7 +96,25 @@ function guideFixture({ consent = true, blockedStatus, failId } = {}) {
     { guideEntryRenderer: entries[0] },
     { guideCollapsibleEntryRenderer: { expandableItems: entries.slice(1).map(guideEntryRenderer => ({ guideEntryRenderer })) } },
   ];
-  const group = { wrappedJSObject: { data: structuredClone(items()[1].guideCollapsibleEntryRenderer) } };
+  const header = { guideEntryRenderer: { navigationEndpoint: { browseEndpoint: { browseId: "FEsubscriptions" } } } };
+  const other = { guideEntryRenderer: {
+    presentationStyle: newStyle,
+    navigationEndpoint: { browseEndpoint: { browseId: "UC" + "Z".repeat(22), params: "Z" } },
+  } };
+  const menus = {
+    classic: () => [{ guideSubscriptionsSectionRenderer: { items: items() } }],
+    // Everything in one section, subscriptions in a collapsible group.
+    unified: () => [{ guideSectionRenderer: { items: [
+      { guideEntryRenderer: { navigationEndpoint: { browseEndpoint: { browseId: "FEwhat_to_watch" } } } },
+      { guideCollapsibleSectionEntryRenderer: { headerEntry: header, sectionItems: items() } },
+      { guideCollapsibleSectionEntryRenderer: { headerEntry: { guideEntryRenderer: {} }, sectionItems: [other] } },
+    ] } }],
+    unknown: () => [{ guideSectionRenderer: { items: [other] } }],
+  };
+  const store = data => layout === "classic" ? { data } : { polymerController: { data } };
+  const group = { wrappedJSObject: store(structuredClone(items()[1].guideCollapsibleEntryRenderer)) };
+  const row = { wrappedJSObject: store(structuredClone(entries[0])) };
+  const dataOf = element => (element.wrappedJSObject.polymerController ?? element.wrappedJSObject).data;
   const calls = [];
   const config = {
     INNERTUBE_CONTEXT: { client: { clientVersion: "fixture" } }, LOGGED_IN: true,
@@ -113,7 +131,7 @@ function guideFixture({ consent = true, blockedStatus, failId } = {}) {
       const body = JSON.parse(options.body);
       calls.push([url, body]);
       if (url.endsWith("/guide")) {
-        return { ok: true, json: async () => structuredClone({ items: [{ guideSubscriptionsSectionRenderer: { items: items() } }] }) };
+        return { ok: true, json: async () => structuredClone({ items: menus[layout]() }) };
       }
       if (body.params === failId) return { ok: false, status: blockedStatus };
       const matched = entries.find(entry => entry.navigationEndpoint.browseEndpoint.browseId === body.browseId);
@@ -123,8 +141,8 @@ function guideFixture({ consent = true, blockedStatus, failId } = {}) {
   });
   const status = {};
   const button = {};
-  const section = { querySelectorAll: selector => selector.includes("collapsible") ? [group] : [] };
-  return { calls, status, button, group, run: () => context.markGuide(button, status, section) };
+  const section = { querySelectorAll: selector => selector.includes("collapsible") ? [group] : [row] };
+  return { calls, status, button, group, row, dataOf, run: () => context.markGuide(button, status, section) };
 }
 
 test("guide requires consent before making requests", async () => {
@@ -143,6 +161,24 @@ test("guide includes collapsed channels and refreshes only confirmed entries", a
   assert.equal(entries[0].guideEntryRenderer.presentationStyle, "GUIDE_ENTRY_PRESENTATION_STYLE_NONE");
   assert.equal(entries[1].guideEntryRenderer.presentationStyle, "GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT");
   assert.match(guide.status.textContent, /1 de 3/);
+  assert.equal(guide.button.disabled, false);
+});
+
+test("guide reads subscriptions from the unified menu and refreshes controller data", async () => {
+  const guide = guideFixture({ layout: "unified" });
+  await guide.run();
+  assert.deepEqual(guide.calls.map(([url, body]) => body.params ?? url), ["/youtubei/v1/guide", "A", "B", "C", "/youtubei/v1/guide"]);
+  assert.equal(guide.status.textContent, "Canais marcados como vistos.");
+  const seen = "GUIDE_ENTRY_PRESENTATION_STYLE_NONE";
+  assert.equal(guide.dataOf(guide.row).presentationStyle, seen);
+  assert.deepEqual(guide.dataOf(guide.group).expandableItems.map(item => item.guideEntryRenderer.presentationStyle), [seen, seen]);
+});
+
+test("guide says so when YouTube changes the menu again", async () => {
+  const guide = guideFixture({ layout: "unknown" });
+  await guide.run();
+  assert.equal(guide.calls.length, 1);
+  assert.match(guide.status.textContent, /mudou o menu lateral/);
   assert.equal(guide.button.disabled, false);
 });
 
@@ -199,10 +235,48 @@ test("Shorts filter detects a chip inserted as the root of a mutation", () => {
   const chip = {
     nodeType: 1,
     textContent: "Shorts",
-    matches: selector => selector === "yt-chip-cloud-chip-renderer",
+    matches: selector => selector.split(", ").includes("chip-view-model"),
     querySelectorAll: () => [],
     toggleAttribute: (name, value) => { hidden = name === "data-ytb-shorts" && value; },
   };
   observers[0]([{ target: { nodeType: 1, closest: () => null }, addedNodes: [chip] }]);
   assert.equal(hidden, true);
+});
+
+test("previews that start are muted and paused, unless a video is being opened", () => {
+  const observers = [];
+  const listeners = {};
+  load("../content.js", {
+    location: new URL("https://www.youtube.com/"),
+    document: { documentElement: { dataset: {} }, title: "", querySelectorAll: () => [] },
+    window: { addEventListener: (name, callback) => { (listeners[name] ??= []).push(callback); } },
+    URLSearchParams, setTimeout, clearTimeout,
+    MutationObserver: class {
+      constructor(callback) { observers.push(callback); }
+      observe() {}
+    },
+  });
+  const fire = name => listeners[name].forEach(callback => callback({ composedPath: () => [] }));
+  const handlers = {};
+  let inPreview = true;
+  const video = {
+    nodeType: 1, nodeName: "VIDEO", muted: false, paused: true,
+    closest: selector => inPreview && selector.includes("#video-preview") ? {} : null,
+    addEventListener: (name, callback) => { handlers[name] = callback; },
+    pause() { this.paused = true; },
+    play() { this.paused = false; handlers.play(); },
+  };
+  observers.at(-1)([{ type: "childList", addedNodes: [video] }]);
+  assert.equal(video.muted, true);
+  video.play();
+  assert.equal(video.paused, true);
+  fire("pointerdown");
+  video.play();
+  assert.equal(video.paused, false);
+  fire("yt-navigate-finish");
+  video.play();
+  assert.equal(video.paused, true);
+  inPreview = false;
+  video.play();
+  assert.equal(video.paused, false);
 });

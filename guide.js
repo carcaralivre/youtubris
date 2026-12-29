@@ -3,9 +3,21 @@ const GUIDE_NEW = "GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT";
 const GUIDE_SECTION = "ytd-guide-section-renderer, ytd-guide-subscriptions-section-renderer";
 const GUIDE_LABEL = "Marcar todos como vistos";
 
+// YouTube serves two menus: the classic one gives subscriptions their own
+// section, the newer one nests them in a collapsible group of the only section.
+function subscriptionItems(items) {
+  for (const item of items ?? []) {
+    if (item.guideSubscriptionsSectionRenderer) return item.guideSubscriptionsSectionRenderer.items;
+    const group = item.guideCollapsibleSectionEntryRenderer;
+    const header = group?.headerEntry?.guideEntryRenderer?.navigationEndpoint?.browseEndpoint?.browseId;
+    if (header === "FEsubscriptions" && group.sectionItems) return group.sectionItems;
+    const nested = subscriptionItems(item.guideSectionRenderer?.items);
+    if (nested) return nested;
+  }
+}
+
 function guideChannels(guide) {
-  const section = guide.items?.find(item => item.guideSubscriptionsSectionRenderer)
-    ?.guideSubscriptionsSectionRenderer;
+  const subscriptions = subscriptionItems(guide.items);
   const channels = new Map();
 
   function collect(items) {
@@ -20,8 +32,12 @@ function guideChannels(guide) {
     }
   }
 
-  if (!section) throw new Error("Missing subscriptions section");
-  collect(section.items);
+  if (!subscriptions) {
+    const error = new Error("Missing subscriptions section");
+    error.layout = true;
+    throw error;
+  }
+  collect(subscriptions);
   return channels;
 }
 
@@ -71,6 +87,11 @@ async function guideClient(batchSignal) {
   };
 }
 
+// Newer YouTube elements keep their data in a separate controller.
+function guideController(element) {
+  return element.wrappedJSObject?.polymerController ?? element.wrappedJSObject;
+}
+
 // Refresh rendered rows and the data used when the list is expanded.
 function refreshGuideRows(section, channels) {
   function confirmed(entry) {
@@ -80,12 +101,14 @@ function refreshGuideRows(section, channels) {
   }
 
   for (const row of section.querySelectorAll("ytd-guide-entry-renderer[line-end-style=dot]")) {
-    const entry = confirmed(row.wrappedJSObject?.data);
-    if (entry) row.wrappedJSObject.data = cloneInto(entry, window);
+    const controller = guideController(row);
+    const entry = confirmed(controller?.data);
+    if (entry) controller.data = cloneInto(entry, window);
   }
 
   for (const group of section.querySelectorAll("ytd-guide-collapsible-entry-renderer")) {
-    const data = group.wrappedJSObject?.data;
+    const controller = guideController(group);
+    const data = controller?.data;
     if (!data?.expandableItems) continue;
     const snapshot = JSON.parse(JSON.stringify(data));
     let updated = false;
@@ -103,7 +126,7 @@ function refreshGuideRows(section, channels) {
     }
 
     refreshItems(snapshot.expandableItems);
-    if (updated) group.wrappedJSObject.data = cloneInto(snapshot, window);
+    if (updated) controller.data = cloneInto(snapshot, window);
   }
 }
 
@@ -112,6 +135,7 @@ let markingGuide = false;
 function guideFailure(error) {
   if ([401, 403].includes(error.status)) return "Sessão do YouTube indisponível.";
   if (error.status === 429) return "O YouTube limitou as requisições. Tente mais tarde.";
+  if (error.layout) return "O YouTube mudou o menu lateral. Atualize o Youtubris.";
   return "Não foi possível confirmar o estado das inscrições.";
 }
 
