@@ -6,17 +6,17 @@ Versão enxuta do [ImprovedTube](https://github.com/code-charity/youtube), só c
 
 - Remove os Shorts de todo lugar: as prateleiras na página inicial, nas inscrições, nos vídeos em alta e na busca; os Shorts avulsos em listas (relacionados, canais, busca); o item Shorts do menu lateral e a aba Shorts dos canais. O histórico continua mostrando. Também tira os botões de contexto dos Shorts.
 - Remove da página inicial os vídeos patrocinados, os Playables e os jogos ao vivo.
-- Não reproduz vídeos ao passar o mouse nas miniaturas; as prévias que ainda tocarem ficam sem som, e os botões e animações sobre as miniaturas somem.
+- Não reproduz vídeos ao passar o mouse nas miniaturas; as prévias que ainda começarem são pausadas e ficam sem som, e os botões e animações sobre as miniaturas somem.
 - Mostra 3 miniaturas por linha.
 - Esconde a barra de rolagem, o rodapé da barra lateral e os banners de promoção.
 - Adiciona **Marcar todos como vistos** como um botão de check ao lado do título **Inscrições** para limpar as novidades dos canais, inclusive os que aparecem em **Mostrar mais**, sem reproduzir vídeos.
-- Registra cada vídeo aberto em uma página de reprodução, para o histórico importado do ImprovedTube continuar crescendo.
+- Registra cada vídeo aberto em uma página de reprodução (menos em janelas privativas), para o histórico importado do ImprovedTube continuar crescendo.
 
 ## Uso
 
 Funciona sozinha no youtube.com. Para trazer o histórico de vídeos vistos do ImprovedTube, exporte as configurações dele e importe o `.json` em `about:addons` → Youtubris → Opções.
 
-Para usar o check em **Inscrições**, habilite **Autorizar marcação de canais** nas opções. Ao clicar no check, a extensão envia ao próprio YouTube comandos de visita aos canais e os dados de sessão e de página necessários. O histórico local de vídeos fica no navegador.
+Para usar o check em **Inscrições**, habilite **Autorizar marcação de canais** nas opções, que se abrem no primeiro clique. Ao clicar no check, a extensão envia ao próprio YouTube comandos de visita aos canais e os dados de sessão e de página necessários. O histórico local de vídeos fica no navegador.
 
 ## Desenvolvimento
 

@@ -20,20 +20,37 @@ function recordVideo(id, title) {
   });
 }
 
+// Without the "(3)" of unread notifications.
+function pageTitle() {
+  return document.title.replace(/^\(\d+\+?\) /, "");
+}
+
+// YouTube swaps the title some time after changing the page. Until then it is
+// the previous page's, so the video is saved untitled ("YouTube") meanwhile.
 let titleTimer;
+let previousTitle;
 
 function track() {
   clearTimeout(titleTimer);
   const id = currentVideoId();
   if (!id) return;
-  const title = document.title;
-  recordVideo(id, title);
-  titleTimer = setTimeout(() => {
-    if (currentVideoId() === id && document.title !== title) recordVideo(id, document.title);
-  }, 3000);
+  const ready = () => pageTitle() !== previousTitle && pageTitle() !== "YouTube";
+  recordVideo(id, ready() ? pageTitle() : "YouTube");
+  if (ready()) return;
+  let attempts = 5;
+  const retry = () => {
+    if (currentVideoId() !== id) return;
+    attempts--;
+    if (ready() || !attempts) recordVideo(id, pageTitle());
+    else titleTimer = setTimeout(retry, 3000);
+  };
+  titleTimer = setTimeout(retry, 3000);
 }
 
-window.addEventListener("yt-navigate-start", () => clearTimeout(titleTimer));
+window.addEventListener("yt-navigate-start", () => {
+  clearTimeout(titleTimer);
+  previousTitle = pageTitle();
+});
 window.addEventListener("yt-navigate-finish", track);
 window.addEventListener("DOMContentLoaded", track, { once: true });
 
@@ -42,7 +59,7 @@ window.addEventListener("DOMContentLoaded", track, { once: true });
 // after the chip is in the DOM and reuses chips between pages, so every change
 // inside a chip re-evaluates it.
 
-const CHIP = "yt-chip-cloud-chip-renderer";
+const CHIP = "yt-chip-cloud-chip-renderer, chip-view-model";
 
 function tagShortsChip(chip) {
   chip.toggleAttribute("data-ytb-shorts", chip.textContent.trim() === "Shorts");
@@ -66,13 +83,29 @@ window.addEventListener("yt-navigate-finish", () => tagShortsChips());
 // No video playback when hovering thumbnails.
 
 window.addEventListener("mouseenter", event => {
-  const selector = "#content.ytd-rich-item-renderer, #contents.ytd-item-section-renderer, #dismissible.ytd-compact-video-renderer";
-  if (event.composedPath().some(el => el.matches?.(selector))) event.stopImmediatePropagation();
+  const selector = "ytd-rich-item-renderer, yt-lockup-view-model, #contents.ytd-item-section-renderer, #dismissible.ytd-compact-video-renderer";
+  const path = event.composedPath();
+  if (path.some(el => el.matches?.(selector)) && !path.some(el => el.matches?.("ytd-comments"))) event.stopImmediatePropagation();
 }, true);
 
-// Previews that still start are kept muted.
+// Previews that still start are kept muted and paused. Pressing a link suspends
+// the pause for a moment, so the video being opened is left alone.
 
-const PREVIEW = "#inline-preview-player, ytd-video-preview, .ytd-video-preview, .ytp-inline-preview";
+let opening = false;
+let openingTimer;
+
+function suspendPause() {
+  opening = true;
+  clearTimeout(openingTimer);
+  openingTimer = setTimeout(() => { opening = false; }, 3000);
+}
+
+window.addEventListener("pointerdown", event => {
+  if (event.composedPath().some(el => el.matches?.("a[href]"))) suspendPause();
+}, true);
+window.addEventListener("yt-navigate-start", suspendPause);
+
+const PREVIEW = "#video-preview, #inline-preview-player, ytd-video-preview, .ytd-video-preview, .ytp-inline-preview";
 
 function mute(video) {
   if (!video.closest(PREVIEW)) return;
@@ -81,7 +114,13 @@ function mute(video) {
   video.ytbMuted = true;
   const remute = () => { if (!video.muted && video.closest(PREVIEW)) video.muted = true; };
   video.addEventListener("volumechange", remute);
-  video.addEventListener("play", remute);
+  const stop = () => {
+    remute();
+    if (!opening && video.closest(PREVIEW)) video.pause();
+  };
+  video.addEventListener("play", stop);
+  video.addEventListener("playing", stop);
+  if (!video.paused) stop();
 }
 
 new MutationObserver(mutations => {

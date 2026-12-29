@@ -46,14 +46,18 @@ file.addEventListener("change", async () => {
       return;
     }
 
-    if (!watched || typeof watched !== "object" || Array.isArray(watched) ||
-        Object.entries(watched).some(([id, entry]) => !/^[\w-]{11}$/.test(id) || typeof entry?.title !== "string")) {
+    // ImprovedTube can export a few broken entries; they don't void the rest.
+    const entries = watched && typeof watched === "object" && !Array.isArray(watched) ? Object.entries(watched) : [];
+    const valid = entries.filter(([id, entry]) => /^[\w-]{11}$/.test(id) && typeof entry?.title === "string");
+    if (!valid.length) {
       status.textContent = "O arquivo contém um histórico inválido.";
       return;
     }
 
-    const added = await browser.runtime.sendMessage({ type: "import-history", watched });
+    const added = await browser.runtime.sendMessage({ type: "import-history", watched: Object.fromEntries(valid) });
     status.textContent = added === 1 ? "1 vídeo importado." : `${added.toLocaleString("pt-BR")} vídeos importados.`;
+    const skipped = entries.length - valid.length;
+    if (skipped) status.textContent += ` Entradas inválidas ignoradas: ${skipped.toLocaleString("pt-BR")}.`;
   } catch {
     status.textContent = "Não foi possível gravar o histórico importado.";
   } finally {
@@ -61,11 +65,22 @@ file.addEventListener("change", async () => {
   }
 });
 
-document.getElementById("guide-consent").addEventListener("click", async () => {
-  const guideStatus = document.getElementById("guide-status");
+const guideConsent = document.getElementById("guide-consent");
+const guideStatus = document.getElementById("guide-status");
+const GUIDE_DATA = { data_collection: ["websiteContent", "websiteActivity"] };
+
+function showConsent(granted) {
+  guideConsent.hidden = granted;
+  guideStatus.textContent = granted ? "Marcação de canais autorizada." : "";
+}
+
+browser.permissions.contains(GUIDE_DATA).then(showConsent, () => {});
+
+guideConsent.addEventListener("click", async () => {
   try {
-    const granted = await browser.permissions.request({ data_collection: ["websiteContent", "websiteActivity"] });
-    guideStatus.textContent = granted ? "Marcação de canais autorizada." : "Marcação de canais sem autorização.";
+    const granted = await browser.permissions.request(GUIDE_DATA);
+    showConsent(granted);
+    if (!granted) guideStatus.textContent = "Marcação de canais sem autorização.";
   } catch {
     guideStatus.textContent = "Não foi possível solicitar a autorização nesta versão do Firefox.";
   }

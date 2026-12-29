@@ -3,14 +3,18 @@
    Sections and shelves holding Shorts (home, subscriptions, trending, search,
    related videos)… */
 
+/* A section that also links to regular videos is kept: it may be a mixed shelf,
+   a channel trailer or the comments, where someone merely linked a Short. */
+
 /* One :is() list: an invalid selector is ignored instead of voiding the rule. */
 :is(
-html:not([data-ytb-path="/feed/history"]) ytd-rich-section-renderer:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) ytd-rich-shelf-renderer:has(a[href*="/shorts/"]),
+html:not([data-ytb-path="/feed/history"]) ytd-rich-section-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"])),
+html:not([data-ytb-path="/feed/history"]) ytd-rich-shelf-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"])),
+html:not([data-ytb-path="/feed/history"]) ytd-rich-grid-group:has(a[href*="/shorts/"]),
 html:not([data-ytb-path="/feed/history"]) ytd-reel-shelf-renderer,
 html:not([data-ytb-path="/feed/history"]) grid-shelf-view-model:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) ytd-shelf-renderer:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) ytd-item-section-renderer:has(> #contents > :only-child a[href*="/shorts/"]),
+html:not([data-ytb-path="/feed/history"]) ytd-shelf-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"])),
+html:not([data-ytb-path="/feed/history"]) ytd-item-section-renderer:has(> #contents > :only-child a[href*="/shorts/"]):not(:has(a[href^="/watch"], ytd-backstage-post-thread-renderer, ytd-comment-thread-renderer)),
 html[data-ytb-path="/feed/subscriptions"] ytd-item-section-renderer:has(a[href="/feed/subscriptions/shorts"]),
 
 /* …single Shorts mixed into lists (related videos, channels, search)… */
@@ -19,30 +23,36 @@ html:not([data-ytb-path="/feed/history"]) ytd-video-renderer:has(a[href*="/short
 html:not([data-ytb-path="/feed/history"]) ytd-compact-video-renderer:has(a[href*="/shorts/"]),
 html:not([data-ytb-path="/feed/history"]) ytd-grid-video-renderer:has(a[href*="/shorts/"]),
 html:not([data-ytb-path="/feed/history"]) yt-lockup-view-model:has(a[href*="/shorts/"]),
+html:not([data-ytb-path="/feed/history"]) ytm-shorts-lockup-view-model-v2,
 html:not([data-ytb-path="/feed/history"]) ytd-video-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
 
 /* …the Shorts entry in the left menu (full and collapsed) and the Shorts tab on channels… */
-yt-chip-cloud-chip-renderer[data-ytb-shorts],
+html:not([data-ytb-path="/feed/history"]) [data-ytb-shorts],
 ytd-guide-entry-renderer:has(a[title="Shorts"]),
-ytd-mini-guide-entry-renderer:has(a[title="Shorts"]),
+ytd-mini-guide-entry-renderer:has(a:is([title="Shorts"], [aria-label="Shorts"])),
 yt-tab-shape[tab-title="Shorts"],
 
 /* …and the context buttons on Shorts. */
 yt-shorts-suggested-action-view-model.YtShortsSuggestedActionViewModelStaticHost,
 
-/* Home page: sponsored videos, Playables and live games. */
+/* Home page: sponsored videos, Playables and gaming shelves. */
 html[data-ytb-path="/"] ytd-rich-item-renderer:has(a[href^="https://www.googleadservices.com/pagead/aclk"]),
+html[data-ytb-path="/"] ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
 html[data-ytb-path="/"] ytd-rich-section-renderer:has(ytd-mini-game-card-view-model),
 html[data-ytb-path="/"] ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-gaming]),
-html[data-ytb-path="/"] ytd-rich-section-renderer:has([aria-label*="live game" i]),
 html[data-ytb-path="/"] ytd-rich-section-renderer:has(ytd-rich-shelf-renderer #title a[href*="gaming"]),
 
-/* Animated thumbnails and the buttons over them. */
+/* Animated thumbnails and the buttons over them. The outer layer goes too: left
+   alone, it sits empty over the thumbnail and swallows the click. */
+#video-preview,
+ytd-video-preview-loader,
 #mouseover-overlay,
 .mouseover-play,
 .mouseover-img,
 #preview > ytd-video-preview,
 #hover-overlays,
+animated-thumbnail-overlay-view-model,
+yt-thumbnail-hover-overlay-toggle-actions-view-model,
 #player-controls.ytd-video-preview,
 
 /* Promos: sidebar footer and "YouTube Premium" banners. */
@@ -70,6 +80,9 @@ ytd-rich-shelf-renderer,
 /* Mark new subscription content as seen. */
 
 .ytb-guide-actions {
+  --ytb-text: var(--yt-sys-color-baseline--text-primary, var(--yt-spec-text-primary));
+  --ytb-text-secondary: var(--yt-sys-color-baseline--text-secondary, var(--yt-spec-text-secondary));
+  --ytb-hover: var(--yt-sys-color-baseline--additive-background, var(--yt-spec-badge-chip-background));
   align-self: stretch;
   box-sizing: border-box;
   width: 100%;
@@ -88,7 +101,12 @@ ytd-rich-shelf-renderer,
   min-width: 0;
 }
 
-.ytb-guide-heading button {
+/* The newer menu has its own collapse arrow; give the title its margin back. */
+.ytb-guide-heading > #header {
+  margin-inline-end: 0 !important;
+}
+
+.ytb-guide-heading > button {
   display: grid;
   place-items: center;
   flex: 0 0 32px;
@@ -98,11 +116,11 @@ ytd-rich-shelf-renderer,
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--yt-spec-text-primary);
+  color: var(--ytb-text);
   cursor: pointer;
 }
 
-.ytb-guide-heading button::before {
+.ytb-guide-heading > button::before {
   content: "";
   width: 6px;
   height: 12px;
@@ -111,22 +129,22 @@ ytd-rich-shelf-renderer,
   transform: translateY(-2px) rotate(45deg);
 }
 
-.ytb-guide-heading button:hover:enabled {
-  background: var(--yt-spec-badge-chip-background);
+.ytb-guide-heading > button:hover:enabled {
+  background: var(--ytb-hover);
 }
 
-.ytb-guide-heading button:focus-visible {
+.ytb-guide-heading > button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
 
-.ytb-guide-heading button:disabled {
+.ytb-guide-heading > button:disabled {
   opacity: .6;
   cursor: progress;
 }
 
 .ytb-guide-actions [role="status"]:not(:empty) {
   margin: 4px 12px;
-  color: var(--yt-spec-text-secondary);
+  color: var(--ytb-text-secondary);
   font-size: 1.2rem;
 }

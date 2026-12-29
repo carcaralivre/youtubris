@@ -15,12 +15,13 @@ jobs:
   icone:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Enviar ícone
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
+          set -o pipefail
           id=$(jq -r .browser_specific_settings.gecko.id manifest.json)
           # Token JWT de curta duração para a API do AMO.
           token=$(python3 - <<'EOF'
