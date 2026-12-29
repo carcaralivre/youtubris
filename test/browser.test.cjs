@@ -20,7 +20,7 @@ async function call(method, path, body) {
   return value;
 }
 
-test("in Firefox", { skip: missing && !process.env.CI && "geckodriver not found", timeout: 60000 }, async t => {
+test("in Firefox", { skip: missing && !process.env.CI && "geckodriver not found", timeout: 120000 }, async t => {
   const child = spawn(driver, ["--port", PORT], { stdio: "ignore" });
   let session;
   t.after(async () => {

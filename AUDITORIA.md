@@ -2,6 +2,21 @@
 
 Base: `main` em `b056d7a` (2.1, enviada à AMO em 29/12/2026). Nenhum código foi alterado.
 
+## Situação na 2.2
+
+As seções abaixo descrevem a 2.1 e os números de linha são dela. Na 2.2:
+
+| Achado | Situação |
+|---|---|
+| 1, 2, 3, 4, 7, 9 a 15, 17 | Corrigidos |
+| 5 | Parcial: os workflows só publicam pela `main`. **Falta no GitHub:** exigir PR e o check `check` na `main`, e mover as chaves da AMO para o *environment* `amo`, restrito à `main` |
+| 6 | Corrigido de outra forma. Uma chave por vídeo levaria 13,5 s para converter 50 mil vídeos; em 64 fatias são 73 ms, e cada vídeo custa 6 ms |
+| 8 | Textos corrigidos. Criar uma regra nova exige ver a página inicial com login |
+| 16 | Sem correção disponível no `web-ext`; o Dependabot foi configurado para avisar |
+| N1 | Contornado: sem o aviso do YouTube, o vídeo é gravado 3 s depois do clique |
+| N6 | Resolvido: o botão não perde mais o foco |
+| N2 a N5 | Continuam dependendo de teste com login |
+
 ## O que o app é
 
 Extensão para Firefox (Manifest V3, só desktop, mínimo 142), em JavaScript e CSS puros, sem dependências no pacote e sem servidor.
