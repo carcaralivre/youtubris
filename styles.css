@@ -132,7 +132,7 @@ html {
   transform: translateY(-2px) rotate(45deg);
 }
 
-.ytb-guide-heading > button:hover:enabled {
+.ytb-guide-heading > button:hover:not([aria-disabled="true"]) {
   background: var(--ytb-hover);
 }
 
@@ -141,7 +141,7 @@ html {
   outline-offset: -2px;
 }
 
-.ytb-guide-heading > button:disabled {
+.ytb-guide-heading > button[aria-disabled="true"] {
   opacity: .6;
   cursor: progress;
 }

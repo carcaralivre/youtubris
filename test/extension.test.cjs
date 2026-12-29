@@ -100,20 +100,21 @@ function pageFixture(url, title) {
   const location = new URL(url);
   const listeners = {};
   const messages = [];
-  let timer;
+  const timers = new Map();
+  let next = 1;
   const document = { title, documentElement: { dataset: {} }, querySelectorAll: () => [] };
   load("../content.js", {
     location, document, URLSearchParams,
     window: { addEventListener: (name, callback) => { (listeners[name] ??= []).push(callback); } },
     MutationObserver: class { observe() {} },
     browser: { runtime: { sendMessage: ({ id, title }) => { messages.push([id[0], title]); return Promise.resolve(); } } },
-    setTimeout: callback => { timer = callback; },
-    clearTimeout: () => { timer = null; },
+    setTimeout: callback => { timers.set(next, callback); return next++; },
+    clearTimeout: timer => { timers.delete(timer); },
   });
   return {
     location, document, messages,
     fire: name => listeners[name].forEach(callback => callback()),
-    tick: () => { const callback = timer; timer = null; callback?.(); },
+    tick: () => { const due = [...timers.values()]; timers.clear(); due.forEach(callback => callback()); },
   };
 }
 
@@ -261,7 +262,7 @@ test("guide includes collapsed channels and refreshes only confirmed entries", a
   assert.equal(entries[0].guideEntryRenderer.presentationStyle, "GUIDE_ENTRY_PRESENTATION_STYLE_NONE");
   assert.equal(entries[1].guideEntryRenderer.presentationStyle, "GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT");
   assert.match(guide.status.textContent, /1 de 3/);
-  assert.equal(guide.button.disabled, false);
+  assert.equal(guide.button.ariaDisabled, "false");
 });
 
 test("guide reads subscriptions from the unified menu and refreshes controller data", async () => {
@@ -287,7 +288,7 @@ test("guide confirms the visited channels when the batch runs out of time", asyn
   await guide.run();
   assert.equal(guide.calls.at(-1)[0], "/youtubei/v1/guide");
   assert.ok(guide.calls.length < 5);
-  assert.match(guide.status.textContent, /^Sem confirmação para/);
+  assert.match(guide.status.textContent, /^Faltam \d de 3 canais\. Clique de novo/);
 });
 
 test("guide clears the success message but keeps problems on screen", async () => {
@@ -305,7 +306,7 @@ test("guide says so when YouTube changes the menu again", async () => {
   await guide.run();
   assert.equal(guide.calls.length, 1);
   assert.match(guide.status.textContent, /mudou o menu lateral/);
-  assert.equal(guide.button.disabled, false);
+  assert.equal(guide.button.ariaDisabled, "false");
 });
 
 test("guide stops on authorization errors and rate limits", async () => {
@@ -314,7 +315,7 @@ test("guide stops on authorization errors and rate limits", async () => {
     await guide.run();
     assert.deepEqual(guide.calls.map(([url, body]) => body.params ?? url), ["/youtubei/v1/guide", "A", "B"]);
     assert.match(guide.status.textContent, /lote foi interrompido/);
-    assert.equal(guide.button.disabled, false);
+    assert.equal(guide.button.ariaDisabled, "false");
   }
 });
 
