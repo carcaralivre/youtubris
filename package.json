@@ -7,6 +7,6 @@
     "build": "web-ext build"
   },
   "devDependencies": {
-    "web-ext": "10.9.0"
+    "web-ext": "10.10.0"
   }
 }
