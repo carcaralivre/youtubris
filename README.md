@@ -14,7 +14,7 @@ Versão enxuta do [ImprovedTube](https://github.com/code-charity/youtube), só c
 
 ## Uso
 
-Funciona sozinha no youtube.com. Para trazer o histórico de vídeos vistos do ImprovedTube, exporte as configurações dele e importe o `.json` em `about:addons` → Youtubris → Opções.
+Funciona sozinha no youtube.com. Para trazer o histórico de vídeos vistos do ImprovedTube, exporte as configurações dele e importe o `.json` em `about:addons` → Youtubris → Opções. Lá também dá para exportar uma cópia do histórico, que a mesma importação aceita, ou limpá-lo. Desinstalar a extensão apaga o histórico: exporte antes.
 
 Para usar o check em **Inscrições**, habilite **Autorizar marcação de canais** nas opções, que se abrem no primeiro clique. Ao clicar no check, a extensão envia ao próprio YouTube comandos de visita aos canais e os dados de sessão e de página necessários. O histórico local de vídeos fica no navegador.
 
@@ -27,11 +27,13 @@ npm run lint
 npm run build
 ```
 
-Para assinar, forneça `WEB_EXT_API_KEY` e `WEB_EXT_API_SECRET` no ambiente. Na primeira submissão à AMO, inclua os metadados da loja.
+Os testes de `test/browser.test.cjs` usam o Firefox e o `geckodriver`; sem ele no `PATH`, são pulados (no CI rodam sempre).
+
+Mudar o `manifest.json` na `main` publica na AMO pelo GitHub Actions. Para assinar na mão, forneça `WEB_EXT_API_KEY` e `WEB_EXT_API_SECRET` no ambiente:
 
 ```sh
 npx --no-install web-ext sign --channel=unlisted
-npx --no-install web-ext sign --channel=listed --amo-metadata loja/amo.json
+npx --no-install web-ext sign --channel=listed
 ```
 
 Toda alteração precisa de um novo `version` no `manifest.json` antes de assinar.

@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   icone:
+    if: github.ref == 'refs/heads/main'
+    environment: amo
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
