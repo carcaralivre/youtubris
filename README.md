@@ -5,9 +5,9 @@ Extensão para Firefox que limpa o YouTube e guarda quais vídeos você já viu.
 Versão enxuta do [ImprovedTube](https://github.com/code-charity/youtube), só com as funções que eu uso, sempre ligadas:
 
 - Remove os Shorts de todo lugar: as prateleiras na página inicial, nas inscrições, nos vídeos em alta e na busca; os Shorts avulsos em listas (relacionados, canais, busca); o item Shorts do menu lateral e a aba Shorts dos canais. O histórico continua mostrando. Também tira os botões de contexto dos Shorts.
-- Remove da página inicial os vídeos patrocinados, os Playables e os jogos ao vivo.
+- Remove da página inicial os vídeos patrocinados, os Playables e as prateleiras de jogos.
 - Não reproduz vídeos ao passar o mouse nas miniaturas; as prévias que ainda começarem são pausadas e ficam sem som, e os botões e animações sobre as miniaturas somem.
-- Mostra 3 miniaturas por linha.
+- Mostra 3 miniaturas por linha (menos em janelas estreitas).
 - Esconde a barra de rolagem, o rodapé da barra lateral e os banners de promoção.
 - Adiciona **Marcar todos como vistos** como um botão de check ao lado do título **Inscrições** para limpar as novidades dos canais, inclusive os que aparecem em **Mostrar mais**, sem reproduzir vídeos.
 - Registra cada vídeo aberto em uma página de reprodução (menos em janelas privativas), para o histórico importado do ImprovedTube continuar crescendo.
