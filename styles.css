@@ -3,15 +3,18 @@
    Sections and shelves holding Shorts (home, subscriptions, trending, search,
    related videos)… */
 
+/* A section that also links to regular videos is kept: it may be a mixed shelf,
+   a channel trailer or the comments, where someone merely linked a Short. */
+
 /* One :is() list: an invalid selector is ignored instead of voiding the rule. */
 :is(
-html:not([data-ytb-path="/feed/history"]) ytd-rich-section-renderer:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) ytd-rich-shelf-renderer:has(a[href*="/shorts/"]),
+html:not([data-ytb-path="/feed/history"]) ytd-rich-section-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"])),
+html:not([data-ytb-path="/feed/history"]) ytd-rich-shelf-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"])),
 html:not([data-ytb-path="/feed/history"]) ytd-rich-grid-group:has(a[href*="/shorts/"]),
 html:not([data-ytb-path="/feed/history"]) ytd-reel-shelf-renderer,
 html:not([data-ytb-path="/feed/history"]) grid-shelf-view-model:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) ytd-shelf-renderer:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) ytd-item-section-renderer:has(> #contents > :only-child a[href*="/shorts/"]),
+html:not([data-ytb-path="/feed/history"]) ytd-shelf-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"])),
+html:not([data-ytb-path="/feed/history"]) ytd-item-section-renderer:has(> #contents > :only-child a[href*="/shorts/"]):not(:has(a[href^="/watch"], ytd-backstage-post-thread-renderer, ytd-comment-thread-renderer)),
 html[data-ytb-path="/feed/subscriptions"] ytd-item-section-renderer:has(a[href="/feed/subscriptions/shorts"]),
 
 /* …single Shorts mixed into lists (related videos, channels, search)… */
@@ -20,10 +23,11 @@ html:not([data-ytb-path="/feed/history"]) ytd-video-renderer:has(a[href*="/short
 html:not([data-ytb-path="/feed/history"]) ytd-compact-video-renderer:has(a[href*="/shorts/"]),
 html:not([data-ytb-path="/feed/history"]) ytd-grid-video-renderer:has(a[href*="/shorts/"]),
 html:not([data-ytb-path="/feed/history"]) yt-lockup-view-model:has(a[href*="/shorts/"]),
+html:not([data-ytb-path="/feed/history"]) ytm-shorts-lockup-view-model-v2,
 html:not([data-ytb-path="/feed/history"]) ytd-video-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
 
 /* …the Shorts entry in the left menu (full and collapsed) and the Shorts tab on channels… */
-[data-ytb-shorts],
+html:not([data-ytb-path="/feed/history"]) [data-ytb-shorts],
 ytd-guide-entry-renderer:has(a[title="Shorts"]),
 ytd-mini-guide-entry-renderer:has(a:is([title="Shorts"], [aria-label="Shorts"])),
 yt-tab-shape[tab-title="Shorts"],
@@ -31,12 +35,11 @@ yt-tab-shape[tab-title="Shorts"],
 /* …and the context buttons on Shorts. */
 yt-shorts-suggested-action-view-model.YtShortsSuggestedActionViewModelStaticHost,
 
-/* Home page: sponsored videos, Playables and live games. */
+/* Home page: sponsored videos, Playables and gaming shelves. */
 html[data-ytb-path="/"] ytd-rich-item-renderer:has(a[href^="https://www.googleadservices.com/pagead/aclk"]),
 html[data-ytb-path="/"] ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
 html[data-ytb-path="/"] ytd-rich-section-renderer:has(ytd-mini-game-card-view-model),
 html[data-ytb-path="/"] ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-gaming]),
-html[data-ytb-path="/"] ytd-rich-section-renderer:has([aria-label*="live game" i]),
 html[data-ytb-path="/"] ytd-rich-section-renderer:has(ytd-rich-shelf-renderer #title a[href*="gaming"]),
 
 /* Animated thumbnails and the buttons over them. The outer layer goes too: left
@@ -77,6 +80,9 @@ ytd-rich-shelf-renderer,
 /* Mark new subscription content as seen. */
 
 .ytb-guide-actions {
+  --ytb-text: var(--yt-sys-color-baseline--text-primary, var(--yt-spec-text-primary));
+  --ytb-text-secondary: var(--yt-sys-color-baseline--text-secondary, var(--yt-spec-text-secondary));
+  --ytb-hover: var(--yt-sys-color-baseline--additive-background, var(--yt-spec-badge-chip-background));
   align-self: stretch;
   box-sizing: border-box;
   width: 100%;
@@ -110,7 +116,7 @@ ytd-rich-shelf-renderer,
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--yt-spec-text-primary);
+  color: var(--ytb-text);
   cursor: pointer;
 }
 
@@ -124,7 +130,7 @@ ytd-rich-shelf-renderer,
 }
 
 .ytb-guide-heading > button:hover:enabled {
-  background: var(--yt-spec-badge-chip-background);
+  background: var(--ytb-hover);
 }
 
 .ytb-guide-heading > button:focus-visible {
@@ -139,6 +145,6 @@ ytd-rich-shelf-renderer,
 
 .ytb-guide-actions [role="status"]:not(:empty) {
   margin: 4px 12px;
-  color: var(--yt-spec-text-secondary);
+  color: var(--ytb-text-secondary);
   font-size: 1.2rem;
 }

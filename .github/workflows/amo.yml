@@ -11,6 +11,9 @@ on:
 
 concurrency: amo
 
+permissions:
+  contents: read
+
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -19,9 +22,12 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: npx --yes web-ext@10.9.0 lint
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
       # --approval-timeout=0: envia e termina, sem esperar a revisão do AMO.
-      - run: npx --yes web-ext@10.9.0 sign --channel=listed --approval-timeout=0
+      - run: npx --no-install web-ext sign --channel=listed --approval-timeout=0
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}

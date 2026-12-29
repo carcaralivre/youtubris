@@ -33,8 +33,9 @@ test("history serializes tabs and imports, preserves existing titles and recover
       },
     },
   });
+  let incognito = false;
   const record = (id, title = id) => handle({ type: "record-video", id, title }, {
-    id: "test", tab: {}, frameId: 0, url: "https://www.youtube.com/watch",
+    id: "test", tab: { incognito }, frameId: 0, url: "https://www.youtube.com/watch",
   });
   await Promise.all([
     record("AAAAAAAAAAA"),
@@ -55,6 +56,36 @@ test("history serializes tabs and imports, preserves existing titles and recover
   rejectWrite = false;
   await record("FFFFFFFFFFF");
   assert.equal(watched.FFFFFFFFFFF.title, "FFFFFFFFFFF");
+  incognito = true;
+  await record("GGGGGGGGGGG");
+  assert.equal(Object.hasOwn(watched, "GGGGGGGGGGG"), false);
+});
+
+test("history waits for the new page's title and drops the notification count", () => {
+  const location = new URL("https://www.youtube.com/watch?v=AAAAAAAAAAA");
+  const listeners = {};
+  const messages = [];
+  let timer;
+  const document = { title: "(3) Video A - YouTube", documentElement: { dataset: {} }, querySelectorAll: () => [] };
+  load("../content.js", {
+    location, document, URLSearchParams,
+    window: { addEventListener: (name, callback) => { (listeners[name] ??= []).push(callback); } },
+    MutationObserver: class { observe() {} },
+    browser: { runtime: { sendMessage: message => { messages.push(message); return Promise.resolve(); } } },
+    setTimeout: callback => { timer = callback; },
+    clearTimeout: () => { timer = null; },
+  });
+  listeners.DOMContentLoaded.forEach(callback => callback());
+  listeners["yt-navigate-start"].forEach(callback => callback());
+  location.search = "?v=BBBBBBBBBBB";
+  document.title = "(4) Video A - YouTube";
+  listeners["yt-navigate-finish"].forEach(callback => callback());
+  timer();
+  document.title = "(4) Video B - YouTube";
+  timer();
+  assert.deepEqual(messages.map(({ id, title }) => [id[0], title]), [
+    ["A", "Video A - YouTube"], ["B", "YouTube"], ["B", "Video B - YouTube"],
+  ]);
 });
 
 test("history ignores malformed video URLs and drops stale title updates", () => {
@@ -83,7 +114,7 @@ test("history ignores malformed video URLs and drops stale title updates", () =>
   assert.equal(messages.length, 1);
 });
 
-function guideFixture({ consent = true, blockedStatus, failId, layout = "classic" } = {}) {
+function guideFixture({ consent = true, blockedStatus, failId, slowId, clock, layout = "classic" } = {}) {
   const newStyle = "GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT";
   const entries = ["A", "B", "C"].map(letter => ({
     presentationStyle: newStyle,
@@ -116,6 +147,7 @@ function guideFixture({ consent = true, blockedStatus, failId, layout = "classic
   const row = { wrappedJSObject: store(structuredClone(entries[0])) };
   const dataOf = element => (element.wrappedJSObject.polymerController ?? element.wrappedJSObject).data;
   const calls = [];
+  const timers = [];
   const config = {
     INNERTUBE_CONTEXT: { client: { clientVersion: "fixture" } }, LOGGED_IN: true,
   };
@@ -127,12 +159,15 @@ function guideFixture({ consent = true, blockedStatus, failId, layout = "classic
     browser: { runtime: { sendMessage: async () => consent } },
     TextEncoder, crypto: webcrypto, AbortSignal, cloneInto: structuredClone,
     console: { warn() {} },
+    setTimeout: callback => { timers.push(callback); },
+    Date: clock ? { now: clock } : Date,
     fetch: async (url, options) => {
       const body = JSON.parse(options.body);
       calls.push([url, body]);
       if (url.endsWith("/guide")) {
         return { ok: true, json: async () => structuredClone({ items: menus[layout]() }) };
       }
+      if (body.params === slowId) throw new DOMException("Timed out", "TimeoutError");
       if (body.params === failId) return { ok: false, status: blockedStatus };
       const matched = entries.find(entry => entry.navigationEndpoint.browseEndpoint.browseId === body.browseId);
       matched.presentationStyle = "GUIDE_ENTRY_PRESENTATION_STYLE_NONE";
@@ -142,7 +177,7 @@ function guideFixture({ consent = true, blockedStatus, failId, layout = "classic
   const status = {};
   const button = {};
   const section = { querySelectorAll: selector => selector.includes("collapsible") ? [group] : [row] };
-  return { calls, status, button, group, row, dataOf, run: () => context.markGuide(button, status, section) };
+  return { calls, timers, status, button, group, row, dataOf, run: () => context.markGuide(button, status, section) };
 }
 
 test("guide requires consent before making requests", async () => {
@@ -174,6 +209,32 @@ test("guide reads subscriptions from the unified menu and refreshes controller d
   assert.deepEqual(guide.dataOf(guide.group).expandableItems.map(item => item.guideEntryRenderer.presentationStyle), [seen, seen]);
 });
 
+test("guide skips a channel that hangs and still confirms the others", async () => {
+  const guide = guideFixture({ slowId: "A" });
+  await guide.run();
+  assert.deepEqual(guide.calls.map(([url, body]) => body.params ?? url), ["/youtubei/v1/guide", "A", "B", "C", "/youtubei/v1/guide"]);
+  assert.match(guide.status.textContent, /1 de 3/);
+});
+
+test("guide confirms the visited channels when the batch runs out of time", async () => {
+  let now = 0;
+  const guide = guideFixture({ clock: () => (now += 50000) });
+  await guide.run();
+  assert.equal(guide.calls.at(-1)[0], "/youtubei/v1/guide");
+  assert.ok(guide.calls.length < 5);
+  assert.match(guide.status.textContent, /^Sem confirmação para/);
+});
+
+test("guide clears the success message but keeps problems on screen", async () => {
+  const done = guideFixture();
+  await done.run();
+  done.timers.forEach(callback => callback());
+  assert.equal(done.status.textContent, "");
+  const failed = guideFixture({ slowId: "A" });
+  await failed.run();
+  assert.equal(failed.timers.length, 0);
+});
+
 test("guide says so when YouTube changes the menu again", async () => {
   const guide = guideFixture({ layout: "unknown" });
   await guide.run();
@@ -201,11 +262,19 @@ test("options reject malformed imports and distinguish storage failure", async (
     return fields.get(id);
   } };
   let writes = 0;
+  let imported;
+  let failing = true;
   load("../options.js", {
     document,
     browser: {
       storage: { local: { get: async () => ({ watched: {} }) }, onChanged: { addListener() {} } },
-      runtime: { sendMessage: async () => { writes++; throw new Error("Disk error"); } },
+      runtime: { sendMessage: async message => {
+        writes++;
+        if (failing) throw new Error("Disk error");
+        imported = Object.keys(message.watched);
+        return imported.length;
+      } },
+      permissions: { contains: async () => true },
     },
   });
   const file = fields.get("file");
@@ -218,6 +287,12 @@ test("options reject malformed imports and distinguish storage failure", async (
   assert.equal(writes, 1);
   assert.match(fields.get("status").textContent, /gravar o histórico/);
   assert.equal(fields.get("import").disabled, false);
+  failing = false;
+  file.files = [{ size: 64, text: async () => '{"watched":{"AAAAAAAAAAA":{"title":"Video"},"undefined":{"title":"x"}}}' }];
+  await file.change();
+  assert.equal(imported.join(), "AAAAAAAAAAA");
+  assert.match(fields.get("status").textContent, /1 vídeo importado.*ignoradas: 1/);
+  assert.equal(fields.get("guide-consent").hidden, true);
 });
 
 test("Shorts filter detects a chip inserted as the root of a mutation", () => {
@@ -246,17 +321,18 @@ test("Shorts filter detects a chip inserted as the root of a mutation", () => {
 test("previews that start are muted and paused, unless a video is being opened", () => {
   const observers = [];
   const listeners = {};
+  let timer;
   load("../content.js", {
     location: new URL("https://www.youtube.com/"),
     document: { documentElement: { dataset: {} }, title: "", querySelectorAll: () => [] },
     window: { addEventListener: (name, callback) => { (listeners[name] ??= []).push(callback); } },
-    URLSearchParams, setTimeout, clearTimeout,
+    URLSearchParams, setTimeout: callback => { timer = callback; }, clearTimeout() {},
     MutationObserver: class {
       constructor(callback) { observers.push(callback); }
       observe() {}
     },
   });
-  const fire = name => listeners[name].forEach(callback => callback({ composedPath: () => [] }));
+  const fire = (name, path = []) => listeners[name].forEach(callback => callback({ composedPath: () => path }));
   const handlers = {};
   let inPreview = true;
   const video = {
@@ -272,8 +348,11 @@ test("previews that start are muted and paused, unless a video is being opened",
   assert.equal(video.paused, true);
   fire("pointerdown");
   video.play();
+  assert.equal(video.paused, true);
+  fire("pointerdown", [{ matches: selector => selector === "a[href]" }]);
+  video.play();
   assert.equal(video.paused, false);
-  fire("yt-navigate-finish");
+  timer();
   video.play();
   assert.equal(video.paused, true);
   inPreview = false;

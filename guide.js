@@ -2,6 +2,7 @@
 const GUIDE_NEW = "GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT";
 const GUIDE_SECTION = "ytd-guide-section-renderer, ytd-guide-subscriptions-section-renderer";
 const GUIDE_LABEL = "Marcar todos como vistos";
+const GUIDE_BATCH_MS = 120000;
 
 // YouTube serves two menus: the classic one gives subscriptions their own
 // section, the newer one nests them in a collapsible group of the only section.
@@ -41,12 +42,16 @@ function guideChannels(guide) {
   return channels;
 }
 
-async function guideClient(batchSignal) {
+async function guideClient() {
   const config = window.wrappedJSObject?.ytcfg;
   const context = JSON.parse(JSON.stringify(config?.get("INNERTUBE_CONTEXT") ?? null));
   const sid = document.cookie.match(/(?:^|;\s*)SAPISID=([^;]+)/)?.[1]
     ?? document.cookie.match(/(?:^|;\s*)__Secure-3PAPISID=([^;]+)/)?.[1];
-  if (!context || !sid || !config.get("LOGGED_IN")) throw new Error("Missing YouTube session");
+  if (!context || !sid || !config.get("LOGGED_IN")) {
+    const error = new Error("Missing YouTube session");
+    error.status = 401;
+    throw error;
+  }
 
   const timestamp = Math.floor(Date.now() / 1000);
   const input = new TextEncoder().encode(`${timestamp} ${sid} ${location.origin}`);
@@ -76,7 +81,7 @@ async function guideClient(batchSignal) {
         ...args,
         context: tracking ? { ...context, clickTracking: { clickTrackingParams: tracking } } : context,
       }),
-      signal: AbortSignal.any([batchSignal, AbortSignal.timeout(15000)]),
+      signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) {
       const error = new Error(`YouTube ${path}: ${response.status}`);
@@ -146,20 +151,23 @@ async function markGuide(button, status, section) {
   }
   markingGuide = true;
   button.disabled = true;
+  status.ariaBusy = "true"; // Screen readers get the result, not every channel.
   status.textContent = "Consultando inscrições…";
   let pending = [];
+  const deadline = Date.now() + GUIDE_BATCH_MS;
 
   try {
     if (!await browser.runtime.sendMessage({ type: "guide-consent" })) {
-      status.textContent = "Autorize a marcação de canais nas opções do Youtubris.";
+      status.textContent = "Autorize a marcação de canais na página de opções que se abriu e clique de novo.";
       return;
     }
 
-    const request = await guideClient(AbortSignal.timeout(120000));
+    const request = await guideClient();
     const entries = guideChannels(await request("guide"));
     pending = [...entries].filter(([, entry]) => entry.presentationStyle === GUIDE_NEW);
 
     for (const [index, [, entry]] of pending.entries()) {
+      if (Date.now() > deadline) break;
       status.textContent = `Abrindo canal ${index + 1} de ${pending.length}…`;
       const { browseEndpoint, clickTrackingParams } = entry.navigationEndpoint;
       const { browseId, params } = browseEndpoint;
@@ -167,7 +175,6 @@ async function markGuide(button, status, section) {
         await request("browse", { browseId, params }, clickTrackingParams);
       } catch (error) {
         if ([401, 403, 429].includes(error.status)) throw error;
-        if (error.name === "TimeoutError") break;
         console.warn("Youtubris: falha ao abrir um canal.");
       }
     }
@@ -183,6 +190,10 @@ async function markGuide(button, status, section) {
     status.textContent = remaining.length
       ? `Sem confirmação para ${remaining.length} de ${pending.length} canais.`
       : pending.length ? "Canais marcados como vistos." : "Nenhum canal com novidades.";
+    if (!remaining.length) {
+      const done = status.textContent;
+      setTimeout(() => { if (status.textContent === done) status.textContent = ""; }, 6000);
+    }
   } catch (error) {
     status.textContent = pending.length
       ? `${guideFailure(error)} O lote foi interrompido sem confirmação final.`
@@ -190,6 +201,7 @@ async function markGuide(button, status, section) {
   } finally {
     markingGuide = false;
     button.disabled = false;
+    status.ariaBusy = "false";
   }
 }
 
@@ -201,7 +213,9 @@ function addGuideButton(guide) {
     const header = link.closest("ytd-guide-entry-renderer[is-header], h3, #header");
     if (!section || !header || !section.contains(header) || header.closest(".ytb-guide-heading")) continue;
     for (const actions of section.querySelectorAll(".ytb-guide-actions")) {
-      if (!actions.querySelector(GUIDE_LINK)) actions.remove();
+      if (actions.querySelector(GUIDE_LINK)) continue;
+      // YouTube reused the header for another entry: hand it back.
+      actions.replaceWith(actions.querySelector(".ytb-guide-heading").firstElementChild);
     }
 
     const actions = document.createElement("div");

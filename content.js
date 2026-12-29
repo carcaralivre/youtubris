@@ -20,20 +20,37 @@ function recordVideo(id, title) {
   });
 }
 
+// Without the "(3)" of unread notifications.
+function pageTitle() {
+  return document.title.replace(/^\(\d+\+?\) /, "");
+}
+
+// YouTube swaps the title some time after changing the page. Until then it is
+// the previous page's, so the video is saved untitled ("YouTube") meanwhile.
 let titleTimer;
+let previousTitle;
 
 function track() {
   clearTimeout(titleTimer);
   const id = currentVideoId();
   if (!id) return;
-  const title = document.title;
-  recordVideo(id, title);
-  titleTimer = setTimeout(() => {
-    if (currentVideoId() === id && document.title !== title) recordVideo(id, document.title);
-  }, 3000);
+  const ready = () => pageTitle() !== previousTitle && pageTitle() !== "YouTube";
+  recordVideo(id, ready() ? pageTitle() : "YouTube");
+  if (ready()) return;
+  let attempts = 5;
+  const retry = () => {
+    if (currentVideoId() !== id) return;
+    attempts--;
+    if (ready() || !attempts) recordVideo(id, pageTitle());
+    else titleTimer = setTimeout(retry, 3000);
+  };
+  titleTimer = setTimeout(retry, 3000);
 }
 
-window.addEventListener("yt-navigate-start", () => clearTimeout(titleTimer));
+window.addEventListener("yt-navigate-start", () => {
+  clearTimeout(titleTimer);
+  previousTitle = pageTitle();
+});
 window.addEventListener("yt-navigate-finish", track);
 window.addEventListener("DOMContentLoaded", track, { once: true });
 
@@ -67,16 +84,26 @@ window.addEventListener("yt-navigate-finish", () => tagShortsChips());
 
 window.addEventListener("mouseenter", event => {
   const selector = "ytd-rich-item-renderer, yt-lockup-view-model, #contents.ytd-item-section-renderer, #dismissible.ytd-compact-video-renderer";
-  if (event.composedPath().some(el => el.matches?.(selector))) event.stopImmediatePropagation();
+  const path = event.composedPath();
+  if (path.some(el => el.matches?.(selector)) && !path.some(el => el.matches?.("ytd-comments"))) event.stopImmediatePropagation();
 }, true);
 
-// Previews that still start are kept muted and paused. A press or a navigation
-// suspends the pause, so the video being opened is left alone.
+// Previews that still start are kept muted and paused. Pressing a link suspends
+// the pause for a moment, so the video being opened is left alone.
 
 let opening = false;
-window.addEventListener("pointerdown", () => { opening = true; }, true);
-window.addEventListener("yt-navigate-start", () => { opening = true; });
-window.addEventListener("yt-navigate-finish", () => { opening = false; });
+let openingTimer;
+
+function suspendPause() {
+  opening = true;
+  clearTimeout(openingTimer);
+  openingTimer = setTimeout(() => { opening = false; }, 3000);
+}
+
+window.addEventListener("pointerdown", event => {
+  if (event.composedPath().some(el => el.matches?.("a[href]"))) suspendPause();
+}, true);
+window.addEventListener("yt-navigate-start", suspendPause);
 
 const PREVIEW = "#video-preview, #inline-preview-player, ytd-video-preview, .ytd-video-preview, .ytp-inline-preview";
 

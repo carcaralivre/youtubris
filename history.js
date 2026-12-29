@@ -25,7 +25,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
   const youtube = sender.tab && sender.frameId === 0 &&
     sender.url?.startsWith("https://www.youtube.com/");
 
-  if (message?.type === "record-video" && youtube &&
+  if (message?.type === "record-video" && youtube && !sender.tab.incognito &&
       typeof message.id === "string" && VIDEO_ID.test(message.id) &&
       typeof message.title === "string") {
     return saveHistory([[message.id, message.title]], false);
@@ -39,6 +39,9 @@ browser.runtime.onMessage.addListener((message, sender) => {
   }
 
   if (message?.type === "guide-consent" && youtube) {
-    return browser.permissions.contains({ data_collection: GUIDE_DATA });
+    return browser.permissions.contains({ data_collection: GUIDE_DATA }).then(granted => {
+      if (!granted) browser.runtime.openOptionsPage();
+      return granted;
+    });
   }
 });
