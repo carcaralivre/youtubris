@@ -8,10 +8,13 @@ window.addEventListener("yt-navigate-start", setPath);
 window.addEventListener("yt-navigate-finish", setPath);
 window.addEventListener("popstate", setPath);
 
-// Record visits to /watch and refresh titles once YouTube updates the page.
+// Record visits to the watch page and refresh titles once YouTube updates it.
+// Shared livestream links keep their /live/<id> address.
 function currentVideoId() {
-  const id = new URLSearchParams(location.search).get("v");
-  return location.pathname === "/watch" && id && /^[\w-]{11}$/.test(id) ? id : null;
+  const id = location.pathname === "/watch"
+    ? new URLSearchParams(location.search).get("v")
+    : location.pathname.match(/^\/live\/([^/]+)\/?$/)?.[1];
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
 }
 
 function recordVideo(id, title) {
@@ -29,27 +32,38 @@ function pageTitle() {
 // the previous page's, so the video is saved untitled ("YouTube") meanwhile.
 let titleTimer;
 let previousTitle;
+let untitled; // The recorded video still waiting for its title.
+
+function titleReady() {
+  return pageTitle() !== previousTitle && pageTitle() !== "YouTube";
+}
 
 function track() {
   clearTimeout(titleTimer);
+  untitled = null;
   const id = currentVideoId();
   if (!id) return;
-  const ready = () => pageTitle() !== previousTitle && pageTitle() !== "YouTube";
-  recordVideo(id, ready() ? pageTitle() : "YouTube");
-  if (ready()) return;
+  if (titleReady()) return recordVideo(id, pageTitle());
+  recordVideo(id, "YouTube");
+  untitled = id;
   let attempts = 5;
   const retry = () => {
     if (currentVideoId() !== id) return;
-    attempts--;
-    if (ready() || !attempts) recordVideo(id, pageTitle());
-    else titleTimer = setTimeout(retry, 3000);
+    if (titleReady()) {
+      untitled = null;
+      recordVideo(id, pageTitle());
+    } else if (--attempts) titleTimer = setTimeout(retry, 3000);
   };
   titleTimer = setTimeout(retry, 3000);
 }
 
 window.addEventListener("yt-navigate-start", () => {
-  clearTimeout(titleTimer);
+  if (untitled && titleReady()) recordVideo(untitled, pageTitle());
+  untitled = null;
   previousTitle = pageTitle();
+  // In case YouTube never announces the end of this navigation.
+  clearTimeout(titleTimer);
+  titleTimer = setTimeout(track, 3000);
 });
 window.addEventListener("yt-navigate-finish", track);
 window.addEventListener("DOMContentLoaded", track, { once: true });

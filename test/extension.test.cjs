@@ -96,57 +96,87 @@ test("history export can be cleared and imported back, only from the options pag
   assert.deepEqual(history.data, before);
 });
 
-test("history waits for the new page's title and drops the notification count", () => {
-  const location = new URL("https://www.youtube.com/watch?v=AAAAAAAAAAA");
+function pageFixture(url, title) {
+  const location = new URL(url);
   const listeners = {};
   const messages = [];
   let timer;
-  const document = { title: "(3) Video A - YouTube", documentElement: { dataset: {} }, querySelectorAll: () => [] };
+  const document = { title, documentElement: { dataset: {} }, querySelectorAll: () => [] };
   load("../content.js", {
     location, document, URLSearchParams,
     window: { addEventListener: (name, callback) => { (listeners[name] ??= []).push(callback); } },
     MutationObserver: class { observe() {} },
-    browser: { runtime: { sendMessage: message => { messages.push(message); return Promise.resolve(); } } },
+    browser: { runtime: { sendMessage: ({ id, title }) => { messages.push([id[0], title]); return Promise.resolve(); } } },
     setTimeout: callback => { timer = callback; },
     clearTimeout: () => { timer = null; },
   });
-  listeners.DOMContentLoaded.forEach(callback => callback());
-  listeners["yt-navigate-start"].forEach(callback => callback());
-  location.search = "?v=BBBBBBBBBBB";
-  document.title = "(4) Video A - YouTube";
-  listeners["yt-navigate-finish"].forEach(callback => callback());
-  timer();
-  document.title = "(4) Video B - YouTube";
-  timer();
-  assert.deepEqual(messages.map(({ id, title }) => [id[0], title]), [
-    ["A", "Video A - YouTube"], ["B", "YouTube"], ["B", "Video B - YouTube"],
-  ]);
+  return {
+    location, document, messages,
+    fire: name => listeners[name].forEach(callback => callback()),
+    tick: () => { const callback = timer; timer = null; callback?.(); },
+  };
+}
+
+test("history waits for the new page's title and drops the notification count", () => {
+  const page = pageFixture(`https://www.youtube.com/watch?v=${id("A")}`, "(3) Video A - YouTube");
+  page.fire("DOMContentLoaded");
+  page.fire("yt-navigate-start");
+  page.location.search = `?v=${id("B")}`;
+  page.document.title = "(4) Video A - YouTube";
+  page.fire("yt-navigate-finish");
+  page.tick();
+  page.document.title = "(4) Video B - YouTube";
+  page.tick();
+  assert.deepEqual(page.messages, [["A", "Video A - YouTube"], ["B", "YouTube"], ["B", "Video B - YouTube"]]);
+});
+
+test("history never saves the previous video's title, even when the new one doesn't come", () => {
+  const page = pageFixture(`https://www.youtube.com/watch?v=${id("A")}`, "Video A - YouTube");
+  page.fire("yt-navigate-start");
+  page.location.search = `?v=${id("B")}`;
+  page.fire("yt-navigate-finish");
+  for (let i = 0; i < 9; i++) page.tick();
+  assert.deepEqual(page.messages, [["B", "YouTube"]]);
+});
+
+test("history saves a title that arrived just before leaving the video", () => {
+  const page = pageFixture(`https://www.youtube.com/watch?v=${id("A")}`, "Video A - YouTube");
+  page.fire("yt-navigate-start");
+  page.location.search = `?v=${id("B")}`;
+  page.fire("yt-navigate-finish");
+  page.document.title = "Video B - YouTube";
+  page.fire("yt-navigate-start");
+  assert.deepEqual(page.messages, [["B", "YouTube"], ["B", "Video B - YouTube"]]);
+});
+
+test("history records a video even if YouTube doesn't announce the end of the navigation", () => {
+  const page = pageFixture("https://www.youtube.com/@channel", "Channel - YouTube");
+  page.fire("yt-navigate-start");
+  page.location.href = `https://www.youtube.com/watch?v=${id("A")}`;
+  page.document.title = "Video A - YouTube";
+  page.tick();
+  assert.deepEqual(page.messages, [["A", "Video A - YouTube"]]);
+});
+
+test("history records shared livestream links", () => {
+  const page = pageFixture(`https://www.youtube.com/live/${id("A")}?si=x`, "Live A - YouTube");
+  page.fire("DOMContentLoaded");
+  assert.deepEqual(page.messages, [["A", "Live A - YouTube"]]);
 });
 
 test("history ignores malformed video URLs and drops stale title updates", () => {
-  const location = new URL("https://www.youtube.com/watch?v=AAAAAAAAAAAx");
-  const listeners = {};
-  const messages = [];
-  let timer;
-  const document = { title: "YouTube", documentElement: { dataset: {} }, querySelectorAll: () => [] };
-  load("../content.js", {
-    location, document, URLSearchParams,
-    window: { addEventListener: (name, callback) => { (listeners[name] ??= []).push(callback); } },
-    MutationObserver: class { observe() {} },
-    browser: { runtime: { sendMessage: message => { messages.push(message); return Promise.resolve(); } } },
-    setTimeout: callback => { timer = callback; },
-    clearTimeout: () => { timer = null; },
-  });
-
-  listeners.DOMContentLoaded.forEach(callback => callback());
-  assert.equal(messages.length, 0);
-  location.search = "?v=AAAAAAAAAAA";
-  listeners["yt-navigate-finish"].forEach(callback => callback());
-  assert.equal(messages[0].id, "AAAAAAAAAAA");
-  location.pathname = "/shorts/AAAAAAAAAAA";
-  document.title = "Another page";
-  timer();
-  assert.equal(messages.length, 1);
+  const page = pageFixture(`https://www.youtube.com/watch?v=${id("A")}x`, "YouTube");
+  page.fire("DOMContentLoaded");
+  page.location.href = "https://www.youtube.com/live/short";
+  page.fire("yt-navigate-finish");
+  assert.equal(page.messages.length, 0);
+  page.location.href = `https://www.youtube.com/watch?v=${id("A")}`;
+  page.fire("yt-navigate-finish");
+  assert.deepEqual(page.messages, [["A", "YouTube"]]);
+  page.location.pathname = `/shorts/${id("A")}`;
+  page.document.title = "Another page";
+  page.tick();
+  assert.equal(page.messages.length, 1);
 });
 
 function guideFixture({ consent = true, blockedStatus, failId, slowId, clock, layout = "classic" } = {}) {

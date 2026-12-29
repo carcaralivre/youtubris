@@ -32,7 +32,9 @@
       ],
       "exclude_matches": [
         "https://www.youtube.com/embed/*",
-        "https://www.youtube.com/tv*"
+        "https://www.youtube.com/tv",
+        "https://www.youtube.com/tv?*",
+        "https://www.youtube.com/tv/*"
       ],
       "css": [
         "styles.css"
