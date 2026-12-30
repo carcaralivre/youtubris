@@ -1,0 +1,19 @@
+{
+  "name": {
+    "en-US": "Youtubris"
+  },
+  "default_locale": "en-US",
+  "summary": {
+    "en-US": "Clean up YouTube and keep track of the videos you’ve watched. Hides Shorts, sponsored videos and games, stops previews on hover, shows 3 thumbnails per row and brings back the miniplayer button."
+  },
+  "description": {
+    "en-US": "Clean up YouTube and keep track of the videos you’ve watched.\n\nA slimmed-down take on ImprovedTube, with only the features I use, always on.\n\nFeatures\n- Shorts are hidden from the home page, subscriptions, trending, search, related videos and the menu. They stay in your history and on channel pages, since some channels have nothing else.\n- Home page: no sponsored videos, Playables or gaming shelves.\n- Thumbnails: no video previews, buttons or animations on hover. Three per row, except in narrow windows.\n- Miniplayer: brings back the button YouTube removed from the player.\n- Mark all as seen: a check next to Subscriptions clears the new-video dots of all your channels, including the ones under Show more, without playing anything.\n- Watched videos: keeps a list of the videos you open, except in private windows. It can continue the one from ImprovedTube.\n- Less clutter: no scroll bar, menu footer or promotional banners.\n\nUsage\n- Everything works by itself on youtube.com.\n- To bring your watched videos from ImprovedTube, export its settings and import the .json file in about:addons → Youtubris → Preferences. You can also export or clear the history there. Removing the extension deletes the history, so export it first.\n- Mark all as seen asks for your permission the first time.\n\nPrivacy\nThe history of watched videos never leaves the browser. Mark all as seen, only after you allow it, sends YouTube itself the visits to your channels and the session data they need. Youtubris is independent and not affiliated with YouTube or ImprovedTube."
+  },
+  "categories": [
+    "photos-music-videos",
+    "appearance"
+  ],
+  "homepage": {
+    "en-US": "https://github.com/carcaralivre/youtubris"
+  }
+}

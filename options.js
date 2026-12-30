@@ -2,15 +2,15 @@ const $ = id => document.getElementById(id);
 const status = $("status");
 const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
 const send = (type, data) => browser.runtime.sendMessage({ type, ...data });
-const videos = (n, one, many) => n === 1 ? `1 ${one}` : `${n.toLocaleString("pt-BR")} ${many}`;
+const plural = (n, noun) => `${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
 
 async function load() {
   try {
     const n = await send("count-history");
-    $("count").textContent = videos(n, "vídeo marcado como visto.", "vídeos marcados como vistos.");
+    $("count").textContent = `${plural(n, "watched video")}.`;
     $("export").disabled = $("clear").disabled = !n;
   } catch {
-    $("count").textContent = "Não foi possível ler o histórico.";
+    $("count").textContent = "Couldn’t read the history.";
   }
 }
 load();
@@ -24,7 +24,7 @@ $("file").addEventListener("change", async () => {
   if (!selected) return;
   $("file").value = "";
   if (selected.size > MAX_IMPORT_BYTES) {
-    status.textContent = "O arquivo excede o limite de 32 MiB.";
+    status.textContent = "This file is over the 32 MB limit.";
     return;
   }
 
@@ -34,7 +34,7 @@ $("file").addEventListener("change", async () => {
     try {
       text = await selected.text();
     } catch {
-      status.textContent = "Não foi possível ler o arquivo.";
+      status.textContent = "Couldn’t read the file.";
       return;
     }
 
@@ -42,19 +42,19 @@ $("file").addEventListener("change", async () => {
     try {
       watched = JSON.parse(text)?.watched;
     } catch {
-      status.textContent = "O arquivo não contém JSON válido.";
+      status.textContent = "This isn’t a valid JSON file.";
       return;
     }
 
     const { added, valid, skipped } = await send("import-history", { watched });
     if (!valid) {
-      status.textContent = "O arquivo contém um histórico inválido.";
+      status.textContent = "This file has no watched videos to import.";
       return;
     }
-    status.textContent = videos(added, "vídeo importado.", "vídeos importados.");
-    if (skipped) status.textContent += ` Entradas inválidas ignoradas: ${skipped.toLocaleString("pt-BR")}.`;
+    status.textContent = `Imported ${plural(added, "new video")}.`;
+    if (skipped) status.textContent += ` Skipped ${plural(skipped, "invalid item")}.`;
   } catch {
-    status.textContent = "Não foi possível gravar o histórico importado.";
+    status.textContent = "Couldn’t save the imported history.";
   } finally {
     $("import").disabled = false;
   }
@@ -68,9 +68,9 @@ $("export").addEventListener("click", async () => {
     link.download = `youtubris-${new Date().toISOString().slice(0, 10)}.json`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    status.textContent = "Histórico exportado.";
+    status.textContent = "History exported.";
   } catch {
-    status.textContent = "Não foi possível exportar o histórico.";
+    status.textContent = "Couldn’t export the history.";
   }
 });
 
@@ -84,9 +84,9 @@ $("clear-yes").addEventListener("click", async () => {
   askClear(false);
   try {
     await send("clear-history");
-    status.textContent = "Histórico apagado.";
+    status.textContent = "History cleared.";
   } catch {
-    status.textContent = "Não foi possível apagar o histórico.";
+    status.textContent = "Couldn’t clear the history.";
   }
 });
 
@@ -96,7 +96,7 @@ const GUIDE_DATA = { data_collection: ["websiteContent", "websiteActivity"] };
 function showConsent(granted) {
   $("guide-consent").hidden = granted;
   $("guide-revoke").hidden = !granted;
-  guideStatus.textContent = granted ? "Marcação de canais autorizada." : "";
+  guideStatus.textContent = granted ? "Allowed." : "";
 }
 
 browser.permissions.contains(GUIDE_DATA).then(showConsent, () => {});
@@ -105,9 +105,9 @@ $("guide-consent").addEventListener("click", async () => {
   try {
     const granted = await browser.permissions.request(GUIDE_DATA);
     showConsent(granted);
-    if (!granted) guideStatus.textContent = "Marcação de canais sem autorização.";
+    if (!granted) guideStatus.textContent = "Not allowed.";
   } catch {
-    guideStatus.textContent = "Não foi possível solicitar a autorização nesta versão do Firefox.";
+    guideStatus.textContent = "This version of Firefox can’t ask for permission.";
   }
 });
 
@@ -115,8 +115,8 @@ $("guide-revoke").addEventListener("click", async () => {
   try {
     await browser.permissions.remove(GUIDE_DATA);
     showConsent(false);
-    guideStatus.textContent = "Autorização revogada.";
+    guideStatus.textContent = "No longer allowed.";
   } catch {
-    guideStatus.textContent = "Não foi possível revogar a autorização.";
+    guideStatus.textContent = "Couldn’t remove the permission.";
   }
 });

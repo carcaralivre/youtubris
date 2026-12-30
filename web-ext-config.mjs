@@ -1,4 +1,4 @@
-// test/package.test.cjs checks the resulting list of files.
+// What stays out of the package.
 export default {
-  ignoreFiles: ["loja", "test", "*.md", "package.json", "package-lock.json", "web-ext-config.mjs"],
+  ignoreFiles: ["store", "test", "*.md", "package.json", "package-lock.json", "web-ext-config.mjs"],
 };

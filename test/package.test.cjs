@@ -13,7 +13,7 @@ test("the package holds only what the extension uses", () => {
     const files = execFileSync("unzip", ["-Z1", join(out, readdirSync(out)[0])], { encoding: "utf8" });
     assert.deepEqual(files.trim().split("\n").filter(name => !name.endsWith("/")).sort(), [
       "LICENSE", "content.js", "guide.js", "history.js", "icons/youtubris.png",
-      "manifest.json", "options.html", "options.js", "styles.css",
+      "manifest.json", "options.css", "options.html", "options.js", "player.js", "styles.css",
     ]);
   } finally {
     rmSync(out, { recursive: true });

@@ -33,10 +33,10 @@ test("in Firefox", { skip: missing && !process.env.CI && "geckodriver not found"
 
   const run = (script, ...args) => call("POST", session + "/execute/sync", { script, args });
   const resize = width => call("POST", session + "/window/rect", { width, height: 900 });
-  async function show(body, path = "/") {
+  async function show(body, path = "/", keepShorts = false) {
     await call("POST", session + "/url", { url: "about:blank" });
     await run(`document.head.innerHTML = "<style></style>"; document.head.firstChild.textContent = arguments[0];
-      document.documentElement.dataset.ytbPath = arguments[1]; document.body.innerHTML = arguments[2];`, read("styles.css"), path, body);
+      document.documentElement.dataset.ytbPath = arguments[1]; document.documentElement.toggleAttribute("data-ytb-keep-shorts", arguments[3]); document.body.innerHTML = arguments[2];`, read("styles.css"), path, body, keepShorts);
   }
   const visible = () => run("return [...document.querySelectorAll('[id]')].filter(el => el.checkVisibility()).map(el => el.id)");
 
@@ -52,7 +52,7 @@ test("in Firefox", { skip: missing && !process.env.CI && "geckodriver not found"
       <ytd-rich-item-renderer id="short-item"><a href="/shorts/a">s</a></ytd-rich-item-renderer>`;
     await show(page);
     assert.deepEqual(await visible(), ["mixed-shelf", "video", "posts", "post", "comments", "contents"]);
-    await show(page, "/feed/history");
+    await show(page, "/@channel/shorts", true);
     assert.ok((await visible()).includes("shorts-shelf"));
   });
 
@@ -75,8 +75,8 @@ test("in Firefox", { skip: missing && !process.env.CI && "geckodriver not found"
         #newness-dot { width: 4px; height: 4px; margin-right: 20px; }
       </style>
       <ytd-guide-renderer><ytd-guide-section-renderer>
-        <ytd-guide-entry-renderer is-header><a href="/feed/subscriptions">Inscrições</a></ytd-guide-entry-renderer>
-        <ytd-guide-entry-renderer line-end-style="dot">Canal<span id="newness-dot"></span></ytd-guide-entry-renderer>
+        <ytd-guide-entry-renderer is-header><a href="/feed/subscriptions">Subscriptions</a></ytd-guide-entry-renderer>
+        <ytd-guide-entry-renderer line-end-style="dot">Channel<span id="newness-dot"></span></ytd-guide-entry-renderer>
       </ytd-guide-section-renderer></ytd-guide-renderer>`);
     await run(`window.wrappedJSObject = window; window.cloneInto = structuredClone;
       window.browser = { runtime: { sendMessage: () => new Promise(done => { window.answer = done; }) } };

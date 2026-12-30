@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Youtubris",
-  "version": "2.2",
-  "description": "Limpa o YouTube e guarda quais vídeos você já viu.",
+  "version": "2.3",
+  "description": "Clean up YouTube and keep track of the videos you’ve watched.",
   "browser_specific_settings": {
     "gecko": {
       "id": "youtubris@local",
@@ -41,7 +41,8 @@
       ],
       "js": [
         "content.js",
-        "guide.js"
+        "guide.js",
+        "player.js"
       ],
       "run_at": "document_start"
     }
