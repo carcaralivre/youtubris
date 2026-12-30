@@ -66,7 +66,7 @@ async function exportHistory() {
   return { watched: Object.fromEntries((await readHistory()).map(([id, title]) => [id, { title }])) };
 }
 
-enqueue(migrate).catch(() => console.warn("Youtubris: não foi possível converter o histórico."));
+enqueue(migrate).catch(() => console.warn("Youtubris: couldn’t convert the history."));
 
 browser.runtime.onMessage.addListener((message, sender) => {
   if (sender.id !== browser.runtime.id) return;

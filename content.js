@@ -1,7 +1,12 @@
-// Page path on <html>, so styles.css can target home, subscriptions, history…
+// Page path on <html>, so styles.css can target home, subscriptions…
+// Shorts stay where they were asked for: the watch history and channel pages, as
+// some channels have nothing else. Everywhere else they are hidden.
+
+const SHORTS_PAGES = /^\/(?:feed\/history|@[^/]+|(?:channel|c|user)\/[^/]+)(?:\/|$)/;
 
 function setPath() {
   document.documentElement.dataset.ytbPath = location.pathname;
+  document.documentElement.toggleAttribute("data-ytb-keep-shorts", SHORTS_PAGES.test(location.pathname));
 }
 setPath();
 window.addEventListener("yt-navigate-start", setPath);
@@ -19,7 +24,7 @@ function currentVideoId() {
 
 function recordVideo(id, title) {
   browser.runtime.sendMessage({ type: "record-video", id, title }).catch(() => {
-    console.warn("Youtubris: não foi possível gravar o vídeo visto.");
+    console.warn("Youtubris: couldn’t save the watched video.");
   });
 }
 

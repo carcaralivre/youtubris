@@ -1,0 +1,13 @@
+/* Shared by the settings pages of Soneca and Youtubris: keep both copies equal. */
+
+:root { color-scheme: light dark; font: message-box; }
+body { margin: 0; padding: 8px 0; display: grid; gap: 20px; }
+section { display: grid; gap: 8px; justify-items: start; }
+h2 { margin: 0; font-size: 1em; font-weight: 600; }
+p { margin: 0; }
+.note { opacity: .75; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions > p { flex-basis: 100%; }
+input[type="number"] { width: 4em; margin: 0 4px; }
+input[type="file"], [hidden] { display: none !important; }
+[role="status"]:empty { display: none; }

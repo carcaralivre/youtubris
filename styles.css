@@ -1,4 +1,4 @@
-/* Shorts, everywhere but the history. YouTube keeps renaming the shelf and
+/* Shorts, everywhere but the history and channel pages (see content.js). YouTube keeps renaming the shelf and
    item components, so the rules key on what never changes: a link to /shorts/.
    Sections and shelves holding Shorts (home, subscriptions, trending, search,
    related videos)… */
@@ -9,29 +9,28 @@
 
 /* One :is() list: an invalid selector is ignored instead of voiding the rule. */
 :is(
-html:not([data-ytb-path="/feed/history"]) ytd-rich-section-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"], ytd-post-renderer, ytd-backstage-post-thread-renderer)),
-html:not([data-ytb-path="/feed/history"]) ytd-rich-shelf-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"], ytd-post-renderer, ytd-backstage-post-thread-renderer)),
-html:not([data-ytb-path="/feed/history"]) ytd-rich-grid-group:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) ytd-reel-shelf-renderer,
-html:not([data-ytb-path="/feed/history"]) grid-shelf-view-model:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) ytd-shelf-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"])),
-html:not([data-ytb-path="/feed/history"]) ytd-item-section-renderer:has(> #contents > :only-child a[href*="/shorts/"]):not(:has(a[href^="/watch"], ytd-backstage-post-thread-renderer, ytd-comment-thread-renderer)),
+html:not([data-ytb-keep-shorts]) ytd-rich-section-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"], ytd-post-renderer, ytd-backstage-post-thread-renderer)),
+html:not([data-ytb-keep-shorts]) ytd-rich-shelf-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"], ytd-post-renderer, ytd-backstage-post-thread-renderer)),
+html:not([data-ytb-keep-shorts]) ytd-rich-grid-group:has(a[href*="/shorts/"]),
+html:not([data-ytb-keep-shorts]) ytd-reel-shelf-renderer,
+html:not([data-ytb-keep-shorts]) grid-shelf-view-model:has(a[href*="/shorts/"]),
+html:not([data-ytb-keep-shorts]) ytd-shelf-renderer:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"])),
+html:not([data-ytb-keep-shorts]) ytd-item-section-renderer:has(> #contents > :only-child a[href*="/shorts/"]):not(:has(a[href^="/watch"], ytd-backstage-post-thread-renderer, ytd-comment-thread-renderer)),
 html[data-ytb-path="/feed/subscriptions"] ytd-item-section-renderer:has(a[href="/feed/subscriptions/shorts"]),
 
 /* …single Shorts mixed into lists (related videos, channels, search)… */
-html:not([data-ytb-path="/feed/history"]) ytd-rich-item-renderer:has(a[href*="/shorts/"]):not(:has(ytd-post-renderer, ytd-backstage-post-thread-renderer)),
-html:not([data-ytb-path="/feed/history"]) ytd-video-renderer:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) ytd-compact-video-renderer:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) ytd-grid-video-renderer:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) yt-lockup-view-model:has(a[href*="/shorts/"]),
-html:not([data-ytb-path="/feed/history"]) ytm-shorts-lockup-view-model-v2,
-html:not([data-ytb-path="/feed/history"]) ytd-video-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
+html:not([data-ytb-keep-shorts]) ytd-rich-item-renderer:has(a[href*="/shorts/"]):not(:has(ytd-post-renderer, ytd-backstage-post-thread-renderer)),
+html:not([data-ytb-keep-shorts]) ytd-video-renderer:has(a[href*="/shorts/"]),
+html:not([data-ytb-keep-shorts]) ytd-compact-video-renderer:has(a[href*="/shorts/"]),
+html:not([data-ytb-keep-shorts]) ytd-grid-video-renderer:has(a[href*="/shorts/"]),
+html:not([data-ytb-keep-shorts]) yt-lockup-view-model:has(a[href*="/shorts/"]),
+html:not([data-ytb-keep-shorts]) ytm-shorts-lockup-view-model-v2,
+html:not([data-ytb-keep-shorts]) ytd-video-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
 
-/* …the Shorts entry in the left menu (full and collapsed) and the Shorts tab on channels… */
-html:not([data-ytb-path="/feed/history"]) [data-ytb-shorts],
+/* …the Shorts filter chip and the Shorts entry in the left menu (full and collapsed)… */
+html:not([data-ytb-keep-shorts]) [data-ytb-shorts],
 ytd-guide-entry-renderer:has(a[title="Shorts"]),
 ytd-mini-guide-entry-renderer:has(a:is([title="Shorts"], [aria-label="Shorts"])),
-yt-tab-shape[tab-title="Shorts"],
 
 /* …and the context buttons on Shorts. */
 yt-shorts-suggested-action-view-model.YtShortsSuggestedActionViewModelStaticHost,
@@ -150,4 +149,21 @@ html {
   margin: 4px 12px;
   color: var(--ytb-text-secondary);
   font-size: 1.2rem;
+}
+
+/* Miniplayer button (player.js). The miniplayer doesn't open from full screen. */
+
+.ytb-miniplayer-button {
+  color: #fff;
+}
+
+.ytb-miniplayer-button svg {
+  display: block;
+  margin: auto;
+  width: 24px;
+  height: 24px;
+}
+
+.ytp-fullscreen .ytb-miniplayer-button {
+  display: none !important;
 }

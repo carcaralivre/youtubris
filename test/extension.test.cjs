@@ -105,7 +105,7 @@ function pageFixture(url, title) {
   const messages = [];
   const timers = new Map();
   let next = 1;
-  const document = { title, documentElement: { dataset: {} }, querySelectorAll: () => [] };
+  const document = { title, documentElement: { dataset: {}, toggleAttribute() {} }, querySelectorAll: () => [] };
   load("../content.js", {
     location, document, URLSearchParams,
     window: { addEventListener: (name, callback) => { (listeners[name] ??= []).push(callback); } },
@@ -183,7 +183,7 @@ test("history ignores malformed video URLs and drops stale title updates", () =>
   assert.equal(page.messages.length, 1);
 });
 
-function guideFixture({ consent = true, blockedStatus, failId, slowId, clock, layout = "classic" } = {}) {
+function guideFixture({ consent = true, blockedStatus, failId, slowId, clock, layout = "classic", lag = 0, failures = Infinity } = {}) {
   const newStyle = "GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT";
   const entries = ["A", "B", "C"].map(letter => ({
     presentationStyle: newStyle,
@@ -217,6 +217,8 @@ function guideFixture({ consent = true, blockedStatus, failId, slowId, clock, la
   const dataOf = element => (element.wrappedJSObject.polymerController ?? element.wrappedJSObject).data;
   const calls = [];
   const timers = [];
+  const seen = [];
+  let guides = 0;
   const config = {
     INNERTUBE_CONTEXT: { client: { clientVersion: "fixture" } }, LOGGED_IN: true,
   };
@@ -228,70 +230,95 @@ function guideFixture({ consent = true, blockedStatus, failId, slowId, clock, la
     browser: { runtime: { sendMessage: async () => consent } },
     TextEncoder, crypto: webcrypto, AbortSignal, cloneInto: structuredClone,
     console: { warn() {} },
-    setTimeout: callback => { timers.push(callback); },
+    // Pauses end at once; the timer that clears the message is kept.
+    setTimeout: (callback, ms) => { if (ms === 6000) timers.push(callback); else queueMicrotask(callback); },
     Date: clock ? { now: clock } : Date,
     fetch: async (url, options) => {
       const body = JSON.parse(options.body);
       calls.push([url, body]);
       if (url.endsWith("/guide")) {
+        guides++;
+        for (const visit of seen) if (guides > visit.guides + lag) visit.entry.presentationStyle = "GUIDE_ENTRY_PRESENTATION_STYLE_NONE";
         return { ok: true, json: async () => structuredClone({ items: menus[layout]() }) };
       }
-      if (body.params === slowId) throw new DOMException("Timed out", "TimeoutError");
-      if (body.params === failId) return { ok: false, status: blockedStatus };
+      if (body.params === slowId && failures-- > 0) throw new DOMException("Timed out", "TimeoutError");
+      if (body.params === failId && failures-- > 0) return { ok: false, status: blockedStatus };
       const matched = entries.find(entry => entry.navigationEndpoint.browseEndpoint.browseId === body.browseId);
-      matched.presentationStyle = "GUIDE_ENTRY_PRESENTATION_STYLE_NONE";
+      seen.push({ entry: matched, guides });
       return { ok: true, json: async () => ({}) };
     },
   });
   const status = {};
   const button = {};
   const section = { querySelectorAll: selector => selector.includes("collapsible") ? [group] : [row] };
-  return { calls, timers, status, button, group, row, dataOf, run: () => context.markGuide(button, status, section) };
+  const requests = () => calls.map(([url, body]) => body.params ?? url.split("/").at(-1));
+  return { calls, requests, timers, status, button, group, row, dataOf, run: () => context.markGuide(button, status, section) };
 }
 
 test("guide requires consent before making requests", async () => {
   const guide = guideFixture({ consent: false });
   await guide.run();
   assert.equal(guide.calls.length, 0);
-  assert.match(guide.status.textContent, /Autorize/);
+  assert.match(guide.status.textContent, /Allow this/);
 });
+
+const NEW = "GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT";
+const SEEN = "GUIDE_ENTRY_PRESENTATION_STYLE_NONE";
+const groupStyles = guide => guide.dataOf(guide.group).expandableItems.map(item => item.guideEntryRenderer.presentationStyle);
 
 test("guide includes collapsed channels and refreshes only confirmed entries", async () => {
   const guide = guideFixture({ blockedStatus: 503, failId: "C" });
+  const data = guide.dataOf(guide.group);
   await guide.run();
-  assert.deepEqual(guide.calls.map(([url, body]) => body.params ?? url), ["/youtubei/v1/guide", "A", "B", "C", "/youtubei/v1/guide"]);
+  assert.deepEqual(guide.requests(), ["guide", "A", "B", "C", "guide", "C", "guide", "C", "guide"]);
   assert.equal(guide.calls[2][1].context.clickTracking.clickTrackingParams, "B");
-  const entries = guide.group.wrappedJSObject.data.expandableItems;
-  assert.equal(entries[0].guideEntryRenderer.presentationStyle, "GUIDE_ENTRY_PRESENTATION_STYLE_NONE");
-  assert.equal(entries[1].guideEntryRenderer.presentationStyle, "GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT");
-  assert.match(guide.status.textContent, /1 de 3/);
+  assert.deepEqual(groupStyles(guide), [SEEN, NEW]);
+  // Replacing the group's data would leave the menu half expanded.
+  assert.equal(guide.dataOf(guide.group), data);
+  assert.equal(guide.status.textContent, "1 of 3 channels still marked as new. Click again to continue.");
   assert.equal(guide.button.ariaDisabled, "false");
 });
 
 test("guide reads subscriptions from the unified menu and refreshes controller data", async () => {
   const guide = guideFixture({ layout: "unified" });
   await guide.run();
-  assert.deepEqual(guide.calls.map(([url, body]) => body.params ?? url), ["/youtubei/v1/guide", "A", "B", "C", "/youtubei/v1/guide"]);
-  assert.equal(guide.status.textContent, "Canais marcados como vistos.");
-  const seen = "GUIDE_ENTRY_PRESENTATION_STYLE_NONE";
-  assert.equal(guide.dataOf(guide.row).presentationStyle, seen);
-  assert.deepEqual(guide.dataOf(guide.group).expandableItems.map(item => item.guideEntryRenderer.presentationStyle), [seen, seen]);
+  assert.deepEqual(guide.requests(), ["guide", "A", "B", "C", "guide"]);
+  assert.equal(guide.status.textContent, "All channels marked as seen.");
+  assert.equal(guide.dataOf(guide.row).presentationStyle, SEEN);
+  assert.deepEqual(groupStyles(guide), [SEEN, SEEN]);
 });
 
-test("guide skips a channel that hangs and still confirms the others", async () => {
-  const guide = guideFixture({ slowId: "A" });
+test("guide goes back to a channel whose visit failed", async () => {
+  const guide = guideFixture({ slowId: "A", failures: 1 });
   await guide.run();
-  assert.deepEqual(guide.calls.map(([url, body]) => body.params ?? url), ["/youtubei/v1/guide", "A", "B", "C", "/youtubei/v1/guide"]);
-  assert.match(guide.status.textContent, /1 de 3/);
+  assert.deepEqual(guide.requests(), ["guide", "A", "B", "C", "guide", "A", "guide"]);
+  assert.equal(guide.status.textContent, "All channels marked as seen.");
 });
 
-test("guide confirms the visited channels when the batch runs out of time", async () => {
+test("guide waits for YouTube to register the visits", async () => {
+  const guide = guideFixture({ lag: 1 });
+  await guide.run();
+  assert.equal(guide.status.textContent, "All channels marked as seen.");
+  assert.deepEqual(groupStyles(guide), [SEEN, SEEN]);
+});
+
+test("guide clears dots YouTube already considers seen", async () => {
+  const guide = guideFixture();
+  await guide.run();
+  guide.dataOf(guide.row).presentationStyle = NEW;
+  await guide.run();
+  assert.equal(guide.dataOf(guide.row).presentationStyle, SEEN);
+  assert.equal(guide.status.textContent, "All channels marked as seen.");
+  await guide.run();
+  assert.equal(guide.status.textContent, "No channels with new videos.");
+});
+
+test("guide confirms the visited channels when time runs out", async () => {
   let now = 0;
-  const guide = guideFixture({ clock: () => (now += 50000) });
+  const guide = guideFixture({ clock: () => (now += 30000) });
   await guide.run();
-  assert.equal(guide.calls.at(-1)[0], "/youtubei/v1/guide");
-  assert.ok(guide.calls.length < 5);
-  assert.match(guide.status.textContent, /^Faltam \d de 3 canais\. Clique de novo/);
+  assert.equal(guide.requests().at(-1), "guide");
+  assert.match(guide.status.textContent, /^\d of 3 channels still marked as new/);
 });
 
 test("guide clears the success message but keeps problems on screen", async () => {
@@ -308,7 +335,7 @@ test("guide says so when YouTube changes the menu again", async () => {
   const guide = guideFixture({ layout: "unknown" });
   await guide.run();
   assert.equal(guide.calls.length, 1);
-  assert.match(guide.status.textContent, /mudou o menu lateral/);
+  assert.match(guide.status.textContent, /changed its menu/);
   assert.equal(guide.button.ariaDisabled, "false");
 });
 
@@ -316,8 +343,8 @@ test("guide stops on authorization errors and rate limits", async () => {
   for (const blockedStatus of [401, 403, 429]) {
     const guide = guideFixture({ blockedStatus, failId: "B" });
     await guide.run();
-    assert.deepEqual(guide.calls.map(([url, body]) => body.params ?? url), ["/youtubei/v1/guide", "A", "B"]);
-    assert.match(guide.status.textContent, /lote foi interrompido/);
+    assert.deepEqual(guide.requests(), ["guide", "A", "B"]);
+    assert.match(guide.status.textContent, blockedStatus === 429 ? /limiting requests/ : /Sign in/);
     assert.equal(guide.button.ariaDisabled, "false");
   }
 });
@@ -344,18 +371,18 @@ test("options explain import problems, confirm before clearing and revoke consen
   const status = fields.get("status");
   const choose = async text => { file.files = [{ size: text.length, text: async () => text }]; await file.change(); };
   await choose("{");
-  assert.match(status.textContent, /JSON válido/);
+  assert.match(status.textContent, /valid JSON/);
   assert.equal(sent.includes("import-history"), false);
   reply = async () => ({ added: 0, valid: 0, skipped: 0 });
   await choose('{"watched":[]}');
-  assert.match(status.textContent, /histórico inválido/);
+  assert.match(status.textContent, /no watched videos/);
   reply = async () => { throw new Error("Disk error"); };
   await choose('{"watched":{}}');
-  assert.match(status.textContent, /gravar o histórico/);
+  assert.match(status.textContent, /save the imported/);
   assert.equal(fields.get("import").disabled, false);
   reply = async () => ({ added: 1, valid: 1, skipped: 1 });
   await choose('{"watched":{}}');
-  assert.match(status.textContent, /1 vídeo importado.*ignoradas: 1/);
+  assert.match(status.textContent, /Imported 1 new video\. Skipped 1 invalid item\./);
 
   sent.length = 0;
   fields.get("clear").click();
@@ -367,7 +394,7 @@ test("options explain import problems, confirm before clearing and revoke consen
   assert.equal(fields.get("guide-consent").hidden, true);
   await fields.get("guide-revoke").click();
   assert.equal(fields.get("guide-consent").hidden, false);
-  assert.match(fields.get("guide-status").textContent, /revogada/);
+  assert.match(fields.get("guide-status").textContent, /No longer allowed/);
 });
 
 test("Shorts filter detects a chip inserted as the root of a mutation", () => {
@@ -375,7 +402,7 @@ test("Shorts filter detects a chip inserted as the root of a mutation", () => {
   let hidden = false;
   load("../content.js", {
     location: new URL("https://www.youtube.com/"),
-    document: { documentElement: { dataset: {} } },
+    document: { documentElement: { dataset: {}, toggleAttribute() {} } },
     window: { addEventListener() {} },
     MutationObserver: class {
       constructor(callback) { observers.push(callback); }
@@ -399,7 +426,7 @@ test("previews that start are muted and paused, unless a video is being opened",
   let timer;
   load("../content.js", {
     location: new URL("https://www.youtube.com/"),
-    document: { documentElement: { dataset: {} }, title: "", querySelectorAll: () => [] },
+    document: { documentElement: { dataset: {}, toggleAttribute() {} }, title: "", querySelectorAll: () => [] },
     window: { addEventListener: (name, callback) => { (listeners[name] ??= []).push(callback); } },
     URLSearchParams, setTimeout: callback => { timer = callback; }, clearTimeout() {},
     MutationObserver: class {
@@ -433,4 +460,16 @@ test("previews that start are muted and paused, unless a video is being opened",
   inPreview = false;
   video.play();
   assert.equal(video.paused, false);
+});
+
+test("Shorts stay on channel pages and in the history", () => {
+  let keep;
+  const visit = path => load("../content.js", {
+    location: new URL(path, "https://www.youtube.com"),
+    document: { documentElement: { dataset: {}, toggleAttribute: (name, value) => { if (name === "data-ytb-keep-shorts") keep = value; } } },
+    window: { addEventListener() {} },
+    MutationObserver: class { observe() {} },
+  }) && keep;
+  for (const path of ["/@channel", "/@channel/shorts", "/channel/UCx/videos", "/c/name", "/user/name", "/feed/history"]) assert.equal(visit(path), true, path);
+  for (const path of ["/", "/watch?v=a", "/results?search_query=a", "/feed/subscriptions", "/feed/trending", "/shorts/a"]) assert.equal(visit(path), false, path);
 });
