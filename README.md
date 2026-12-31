@@ -10,7 +10,7 @@ A slimmed-down take on [ImprovedTube](https://github.com/code-charity/youtube), 
 - **Home page**: no sponsored videos, Playables or gaming shelves.
 - **Thumbnails**: no video previews, buttons or animations on hover. Three per row, except in narrow windows.
 - **Miniplayer**: brings back the button YouTube removed from the player.
-- **Mark all as seen**: a check next to **Subscriptions** clears the new-video dots of all your channels, including the ones under **Show more**, without playing anything.
+- **Mark all as seen**: when there are new videos, point at the **Subscriptions** icon and click it to clear the dots of all your channels, including the ones under **Show more**, without playing anything.
 - **Watched videos**: keeps a list of the videos you open, except in private windows. It can continue the one from ImprovedTube.
 - **Less clutter**: no scroll bar, menu footer or promotional banners.
 
