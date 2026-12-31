@@ -224,7 +224,7 @@ function guideFixture({ consent = true, blockedStatus, failId, slowId, clock, la
   const status = {};
   const button = { dataset: {} };
   const states = [];
-  const actions = { querySelector: selector => {
+  const actions = { toggleAttribute: (name, value) => { button.nothingNew = value; }, querySelector: selector => {
     if (selector.includes("status")) return status;
     return button;
   } };
@@ -235,7 +235,7 @@ function guideFixture({ consent = true, blockedStatus, failId, slowId, clock, la
   const context = load("../guide.js", {
     window: { wrappedJSObject: { ytcfg: { get: key => config[key] } } },
     location: { origin: "https://www.youtube.com" },
-    document: { documentElement: {}, cookie: "SAPISID=fixture", querySelectorAll: selector =>
+    document: { documentElement: {}, cookie: "SAPISID=fixture", querySelector: () => null, querySelectorAll: selector =>
       selector.includes("guide-actions") ? [actions] :
       selector.includes("collapsible") ? [list, group] :
       selector.includes("guide-entry") ? [row] : [] },
@@ -264,7 +264,7 @@ function guideFixture({ consent = true, blockedStatus, failId, slowId, clock, la
     },
   });
   const requests = () => calls.map(([url, body]) => body.params ?? url.split("/").at(-1));
-  return { calls, requests, timers, status, states, button, group, list, row, dataOf, run: () => context.markGuide() };
+  return { calls, requests, timers, status, states, button, group, list, row, dataOf, run: () => context.markGuide(), repaint: () => context.paintGuideButton(actions) };
 }
 
 test("guide requires consent before making requests", async () => {
@@ -315,6 +315,17 @@ test("guide shows its progress in the button and ignores clicks meanwhile", asyn
   guide.timers.forEach(callback => callback());
   assert.equal(guide.button.dataset.ytbCheck, "");
   assert.equal(guide.button.title, "Mark all as seen");
+});
+
+test("guide offers the button only when there are new videos, even in closed lists", async () => {
+  const guide = guideFixture({ failId: "C", blockedStatus: 503, failures: 1 });
+  const running = guide.run();
+  assert.equal(guide.button.nothingNew, false);
+  await running;
+  assert.equal(guide.button.nothingNew, true);
+  guide.dataOf(guide.group).expandableItems[1].guideEntryRenderer.presentationStyle = NEW;
+  guide.repaint();
+  assert.equal(guide.button.nothingNew, false);
 });
 
 test("guide goes back to a channel whose visit failed", async () => {

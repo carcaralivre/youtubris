@@ -103,25 +103,16 @@ html {
   min-width: 0;
 }
 
-/* The newer menu has an arrow at the end of the title. It stays in line with the
-   arrows of the other sections, and the button goes over the title, before it. */
+/* In the newer menu, the button takes the place of the section's icon when the
+   pointer gets to it, or while it has something to tell. */
 .ytb-guide-heading:has(> #header) {
   display: block;
   position: relative;
+  --ytb-text-secondary: var(--ytb-text); /* As dark as the icon. */
 }
 
-.ytb-guide-heading > #header tp-yt-paper-item {
-  padding-inline-end: 56px !important;
-}
-
-.ytb-guide-heading > #header + button {
-  position: absolute;
-  z-index: 1;
-  inset-block-start: 6px;
-  inset-inline-end: 44px;
-  width: 28px;
-  height: 28px;
-  margin: 0;
+.ytb-guide-heading:has(> #header + button:is(:hover, :focus-visible, :not([data-ytb-check=""]))) > #header .guide-icon {
+  visibility: hidden;
 }
 
 .ytb-guide-heading > button {
@@ -136,14 +127,38 @@ html {
   background: transparent;
   color: var(--ytb-text-secondary);
   cursor: pointer;
-  transition: opacity .1s;
 }
 
-/* Out of the way until the pointer or the keyboard gets to the title. It stays while
-   it has something to tell, and on touch screens, which have no hover. */
+.ytb-guide-heading > #header + button {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 4px;
+  inset-inline-start: 8px;
+  width: 32px;
+  margin: 0;
+}
+
+.ytb-guide-heading > #header + button > svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* Without new videos there is nothing to mark, and the icon is just a link. */
+.ytb-guide-actions[data-ytb-nothing-new] button[data-ytb-check=""] {
+  display: none;
+}
+
+/* Touch screens have no hover: the button is always there. */
 @media (hover: hover) {
-  .ytb-guide-heading:not(:hover, :has(:focus-visible)) > button[data-ytb-check=""] {
+  .ytb-guide-heading:not(:hover, :has(:focus-visible)) > button[data-ytb-check=""],
+  .ytb-guide-heading > #header + button[data-ytb-check=""]:not(:hover, :focus-visible) {
     opacity: 0;
+  }
+}
+
+@media (hover: none) {
+  .ytb-guide-actions:not([data-ytb-nothing-new]) .ytb-guide-heading > #header .guide-icon {
+    visibility: hidden;
   }
 }
 

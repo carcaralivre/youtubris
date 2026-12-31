@@ -1,6 +1,7 @@
 // Use the guide's channel browse commands without rendering channel pages.
 const GUIDE_NEW = "GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT";
 const GUIDE_SECTION = "ytd-guide-section-renderer, ytd-guide-subscriptions-section-renderer";
+const GUIDE_GROUP = "ytd-guide-collapsible-section-entry-renderer, ytd-guide-collapsible-entry-renderer";
 const GUIDE_SEEN = "GUIDE_ENTRY_PRESENTATION_STYLE_NONE";
 const GUIDE_LABEL = "Mark all as seen";
 const GUIDE_BATCH_MS = 120000;
@@ -136,7 +137,7 @@ function paintGuide(channels) {
       const entry = JSON.parse(JSON.stringify(controller.data));
       controller.data = cloneInto({ ...entry, presentationStyle: style }, window);
     }
-    for (const group of document.querySelectorAll("ytd-guide-collapsible-section-entry-renderer, ytd-guide-collapsible-entry-renderer")) {
+    for (const group of document.querySelectorAll(GUIDE_GROUP)) {
       const data = guideController(group)?.data;
       paintItems(data?.sectionItems);
       paintItems(data?.expandableItems);
@@ -145,6 +146,24 @@ function paintGuide(channels) {
     // The visits count even if the menu can't be updated.
     console.warn("Youtubris: couldn’t update the menu.");
   }
+}
+
+// Whether the menu has no new-video dots, not even in the lists that are closed.
+// The items belong to the page, which can't run our callbacks: hence the loops.
+function nothingNew() {
+  if (document.querySelector("ytd-guide-renderer ytd-guide-entry-renderer[line-end-style=dot]")) return false;
+  function hasNew(items) {
+    for (const item of items ?? []) {
+      if (item.guideEntryRenderer?.presentationStyle === GUIDE_NEW) return true;
+      if (hasNew(item.guideCollapsibleEntryRenderer?.expandableItems)) return true;
+    }
+    return false;
+  }
+  for (const group of document.querySelectorAll(GUIDE_GROUP)) {
+    const data = guideController(group)?.data;
+    if (hasNew(data?.sectionItems) || hasNew(data?.expandableItems)) return false;
+  }
+  return true;
 }
 
 const BLOCKED = [401, 403, 429];
@@ -208,7 +227,9 @@ function paintGuideButton(actions) {
   button.dataset.ytbCheck = state;
   button.title = message || GUIDE_LABEL;
   button.ariaDisabled = String(state === "busy"); // Unlike disabled, keeps the keyboard focus.
-  actions.querySelector("[role=status]").textContent = message;
+  const status = actions.querySelector("[role=status]");
+  if (status.textContent !== message) status.textContent = message;
+  actions.toggleAttribute("data-ytb-nothing-new", nothingNew());
 }
 
 // YouTube may rebuild the menu meanwhile, so this goes to the buttons of the moment.
@@ -304,6 +325,8 @@ function addGuideButton(guide) {
     button.addEventListener("click", event => {
       if (event.isTrusted) markGuide();
     });
+    // The lists that are closed can change without a sign in the page.
+    actions.addEventListener("pointerenter", () => paintGuideButton(actions));
     header.before(actions);
     heading.append(header, button);
     actions.append(heading, status);
@@ -336,8 +359,9 @@ function watchGuide(guide) {
       frame = null;
       addGuideButton(guide);
       guide.querySelectorAll(".ytb-guide-heading").forEach(alignGuideButton);
+      guide.querySelectorAll(".ytb-guide-actions").forEach(paintGuideButton);
     });
-  }).observe(guide, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "is-header"] });
+  }).observe(guide, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "is-header", "line-end-style"] });
   addGuideButton(guide);
   guide.querySelectorAll(".ytb-guide-heading").forEach(alignGuideButton);
 }
