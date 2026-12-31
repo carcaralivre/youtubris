@@ -83,6 +83,7 @@ html {
 
 .ytb-guide-actions {
   --ytb-text: var(--yt-sys-color-baseline--text-primary, var(--yt-spec-text-primary));
+  --ytb-text-secondary: var(--yt-sys-color-baseline--text-secondary, var(--yt-spec-text-secondary));
   --ytb-hover: var(--yt-sys-color-baseline--additive-background, var(--yt-spec-badge-chip-background));
   align-self: stretch;
   box-sizing: border-box;
@@ -102,9 +103,25 @@ html {
   min-width: 0;
 }
 
-/* The newer menu has its own collapse arrow; give the title its margin back. */
-.ytb-guide-heading > #header {
-  margin-inline-end: 0 !important;
+/* The newer menu has an arrow at the end of the title. It stays in line with the
+   arrows of the other sections, and the button goes over the title, before it. */
+.ytb-guide-heading:has(> #header) {
+  display: block;
+  position: relative;
+}
+
+.ytb-guide-heading > #header tp-yt-paper-item {
+  padding-inline-end: 56px !important;
+}
+
+.ytb-guide-heading > #header + button {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 6px;
+  inset-inline-end: 44px;
+  width: 28px;
+  height: 28px;
+  margin: 0;
 }
 
 .ytb-guide-heading > button {
@@ -117,21 +134,27 @@ html {
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--ytb-text);
+  color: var(--ytb-text-secondary);
   cursor: pointer;
 }
 
-.ytb-guide-heading > button::before {
-  content: "";
-  width: 6px;
-  height: 12px;
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  transform: translateY(-2px) rotate(45deg);
+.ytb-guide-heading > button > svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ytb-guide-heading > button:is([data-ytb-check="busy"], [data-ytb-check="problem"]) > svg {
+  display: none;
 }
 
 .ytb-guide-heading > button:hover:not([aria-disabled="true"]) {
   background: var(--ytb-hover);
+  color: var(--ytb-text);
 }
 
 .ytb-guide-heading > button:focus-visible {
@@ -144,30 +167,26 @@ html {
 }
 
 .ytb-guide-heading > button[data-ytb-check="busy"]::before {
+  content: "";
   box-sizing: border-box;
   width: 16px;
   height: 16px;
   border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
   border-top-color: currentColor;
   border-radius: 50%;
-  transform: none;
   animation: ytb-spin .8s linear infinite;
 }
 
-.ytb-guide-heading > button[data-ytb-check="done"] {
+.ytb-guide-heading > button[data-ytb-check="done"]:not([aria-disabled="true"]) {
   color: #107516;
 }
 
-html[dark] .ytb-guide-heading > button[data-ytb-check="done"] {
+html[dark] .ytb-guide-heading > button[data-ytb-check="done"]:not([aria-disabled="true"]) {
   color: #2ba640;
 }
 
 .ytb-guide-heading > button[data-ytb-check="problem"]::before {
   content: "!";
-  width: auto;
-  height: auto;
-  border: 0;
-  transform: none;
   font: 700 1.8rem/1 Roboto, Arial, sans-serif;
 }
 
