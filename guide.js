@@ -4,8 +4,11 @@ const GUIDE_SECTION = "ytd-guide-section-renderer, ytd-guide-subscriptions-secti
 const GUIDE_SEEN = "GUIDE_ENTRY_PRESENTATION_STYLE_NONE";
 const GUIDE_LABEL = "Mark all as seen";
 const GUIDE_BATCH_MS = 120000;
+const GUIDE_PARALLEL = 4;
 const GUIDE_ROUNDS = 3;
-const GUIDE_SETTLE_MS = 1500;
+const GUIDE_CHECKS = 3;
+const GUIDE_SETTLE_MS = 2000;
+const GUIDE_DONE_MS = 2500;
 
 // YouTube serves two menus: the classic one gives subscriptions their own
 // section, the newer one nests them in a collapsible group of the only section.
@@ -73,8 +76,10 @@ async function guideClient() {
   const pageId = config.get("DELEGATED_SESSION_ID");
   if (pageId) headers["X-Goog-PageId"] = pageId;
 
-  return async (path, args = {}, tracking) => {
-    const response = await fetch(`/youtubei/v1/${path}`, {
+  // `fields` leaves the rest of the answer out: a visit takes a few bytes instead of
+  // the 1.6 MB of a channel page, and YouTube counts it just the same.
+  return async (path, fields, args = {}, tracking) => {
+    const response = await fetch(`/youtubei/v1/${path}?prettyPrint=false&fields=${fields}`, {
       method: "POST",
       credentials: "same-origin",
       redirect: "error",
@@ -102,127 +107,159 @@ function guideController(element) {
 
 const guideId = entry => entry?.navigationEndpoint?.browseEndpoint?.browseId;
 
-// Clear the dots of the channels YouTube confirms as seen: in the rows on screen
-// and in the data they are drawn from. A group's data is changed in place, since
-// replacing it makes YouTube drop its rows and get stuck half expanded.
-// Returns how many entries changed.
-function refreshGuideRows(section, channels) {
-  const stale = entry => entry?.presentationStyle === GUIDE_NEW &&
-    channels.has(guideId(entry)) && channels.get(guideId(entry)).presentationStyle !== GUIDE_NEW;
-  const cleared = new Set();
+// Show or clear the dots of the given channels: in the rows on screen and in the
+// lists they are drawn from, or a dot would come back when YouTube redraws the
+// menu. The lists are changed in place, since replacing one makes YouTube drop its
+// rows and get stuck half expanded.
+function paintGuide(channels) {
+  function nextStyle(entry) {
+    const wanted = channels.get(guideId(entry))?.presentationStyle;
+    if (wanted && (entry.presentationStyle === GUIDE_NEW) !== (wanted === GUIDE_NEW)) return wanted;
+  }
 
-  function refreshItems(items) {
+  function paintItems(items) {
     for (const item of items ?? []) {
       const entry = item.guideEntryRenderer;
-      if (stale(entry)) {
-        cleared.add(guideId(entry));
-        entry.presentationStyle = GUIDE_SEEN;
-      }
-      refreshItems(item.guideCollapsibleEntryRenderer?.expandableItems);
+      const style = nextStyle(entry);
+      if (style) entry.presentationStyle = style;
+      paintItems(item.guideCollapsibleEntryRenderer?.expandableItems);
     }
   }
 
-  for (const row of section.querySelectorAll("ytd-guide-entry-renderer[line-end-style=dot]")) {
-    const controller = guideController(row);
-    if (!stale(controller?.data)) continue;
-    cleared.add(guideId(controller.data));
-    // A new object, or the row wouldn't notice the change.
-    const entry = JSON.parse(JSON.stringify(controller.data));
-    controller.data = cloneInto({ ...entry, presentationStyle: GUIDE_SEEN }, window);
+  try {
+    // Rows first: they share their data with the lists, and need a new object to
+    // notice the change.
+    for (const row of document.querySelectorAll("ytd-guide-renderer ytd-guide-entry-renderer")) {
+      const controller = guideController(row);
+      const style = nextStyle(controller?.data);
+      if (!style) continue;
+      const entry = JSON.parse(JSON.stringify(controller.data));
+      controller.data = cloneInto({ ...entry, presentationStyle: style }, window);
+    }
+    for (const group of document.querySelectorAll("ytd-guide-collapsible-section-entry-renderer, ytd-guide-collapsible-entry-renderer")) {
+      const data = guideController(group)?.data;
+      paintItems(data?.sectionItems);
+      paintItems(data?.expandableItems);
+    }
+  } catch {
+    // The visits count even if the menu can't be updated.
+    console.warn("Youtubris: couldn’t update the menu.");
   }
-  for (const group of section.querySelectorAll("ytd-guide-collapsible-entry-renderer")) {
-    refreshItems(guideController(group)?.data?.expandableItems);
-  }
-  return cleared.size;
 }
-
-let markingGuide = false;
 
 const BLOCKED = [401, 403, 429];
 const guidePause = ms => new Promise(done => setTimeout(done, ms));
-const guideCount = n => `${n} channel${n === 1 ? "" : "s"}`;
 
 function guideFailure(error) {
-  if ([401, 403].includes(error.status)) return "Sign in to YouTube and try again.";
+  if ([401, 403].includes(error.status)) return "Sign in to YouTube, then click to try again.";
   if (error.status === 429) return "YouTube is limiting requests. Try again later.";
   if (error.layout) return "YouTube changed its menu. Update Youtubris.";
-  return "Couldn’t check your subscriptions. Try again.";
+  return "Couldn’t reach YouTube. Click to try again.";
 }
 
 // The list of channels, with a second chance when the first request fails.
 async function readGuide(request) {
   try {
-    return guideChannels(await request("guide"));
+    return guideChannels(await request("guide", "items"));
   } catch (error) {
     if (error.layout || BLOCKED.includes(error.status)) throw error;
     await guidePause(GUIDE_SETTLE_MS);
-    return guideChannels(await request("guide"));
+    return guideChannels(await request("guide", "items"));
   }
 }
 
 const newChannels = channels => [...channels].filter(([, entry]) => entry.presentationStyle === GUIDE_NEW);
 
-async function markGuide(button, status, section) {
-  if (markingGuide) {
-    status.textContent = "Already marking channels.";
-    return;
+// Visit the channels, a few at a time. Returns the ones whose visit worked.
+async function visitChannels(request, channels, late) {
+  const queue = [...channels];
+  const visited = new Set();
+  let blocked;
+  async function work() {
+    while (queue.length && !late()) {
+      const [id, entry] = queue.shift();
+      const { browseEndpoint: { browseId, params }, clickTrackingParams } = entry.navigationEndpoint;
+      try {
+        await request("browse", "responseContext.visitorData", { browseId, params }, clickTrackingParams);
+        visited.add(id);
+        paintGuide(new Map([[id, { presentationStyle: GUIDE_SEEN }]]));
+      } catch (error) {
+        if (BLOCKED.includes(error.status)) {
+          blocked = error;
+          queue.length = 0;
+        } else {
+          console.warn("Youtubris: couldn’t visit a channel.");
+        }
+      }
+    }
   }
-  markingGuide = true;
-  button.ariaDisabled = "true"; // Unlike disabled, keeps the keyboard focus.
-  status.ariaBusy = "true"; // Screen readers get the result, not every channel.
-  status.textContent = "Checking subscriptions…";
+  await Promise.all(Array.from({ length: GUIDE_PARALLEL }, work));
+  if (blocked) throw blocked;
+  return visited;
+}
+
+// The button shows how it is going: "" (a check), "busy", "done" or "problem".
+// The message is its tooltip, and what screen readers announce.
+let guideState = { state: "", message: "" };
+
+function paintGuideButton(actions) {
+  const { state, message } = guideState;
+  const button = actions.querySelector("[data-ytb-check]");
+  button.dataset.ytbCheck = state;
+  button.title = message || GUIDE_LABEL;
+  button.ariaDisabled = String(state === "busy"); // Unlike disabled, keeps the keyboard focus.
+  actions.querySelector("[role=status]").textContent = message;
+}
+
+// YouTube may rebuild the menu meanwhile, so this goes to the buttons of the moment.
+function showGuideState(state, message = "") {
+  guideState = { state, message };
+  document.querySelectorAll(".ytb-guide-actions").forEach(paintGuideButton);
+}
+
+async function markGuide() {
+  if (guideState.state === "busy") return;
+  showGuideState("busy", "Marking channels as seen…");
   const deadline = Date.now() + GUIDE_BATCH_MS;
   const late = () => Date.now() > deadline;
 
   try {
     if (!await browser.runtime.sendMessage({ type: "guide-consent" })) {
-      status.textContent = "Allow this in the settings page that just opened, then click again.";
+      showGuideState("", "Allow this in the settings page that just opened, then click again.");
       return;
     }
 
     const request = await guideClient();
     let channels = await readGuide(request);
     let pending = newChannels(channels);
-    const total = pending.length;
     // The menu on screen can be older than what YouTube just answered.
-    let cleared = refreshGuideRows(section, channels);
+    paintGuide(channels);
 
-    // YouTube takes a moment to register a visit, and some of them fail: check
-    // again after each round and go back to the channels still marked as new.
-    for (let round = 1; round <= GUIDE_ROUNDS && pending.length && !late(); round++) {
-      for (const [index, [, entry]] of pending.entries()) {
-        if (late()) break;
-        status.textContent = `Marking channel ${index + 1} of ${pending.length}…`;
-        const { browseEndpoint: { browseId, params }, clickTrackingParams } = entry.navigationEndpoint;
-        try {
-          await request("browse", { browseId, params }, clickTrackingParams);
-        } catch (error) {
-          if (BLOCKED.includes(error.status)) throw error;
-          console.warn("Youtubris: couldn’t visit a channel.");
-        }
+    for (let round = 0; round < GUIDE_ROUNDS && pending.length && !late(); round++) {
+      const visited = await visitChannels(request, pending, late);
+      // YouTube takes 2 to 3 seconds to register a visit. Check a few times before
+      // visiting again, unless only failed visits are left.
+      for (let check = 0; check < GUIDE_CHECKS && pending.some(([id]) => visited.has(id)); check++) {
+        await guidePause(GUIDE_SETTLE_MS);
+        channels = await readGuide(request);
+        // Only the ones from this click: a channel may post in the meantime.
+        const ids = new Set(pending.map(([id]) => id));
+        pending = newChannels(channels).filter(([id]) => ids.has(id));
       }
-      status.textContent = "Confirming with YouTube…";
-      await guidePause(round * GUIDE_SETTLE_MS);
-      channels = await readGuide(request);
-      cleared += refreshGuideRows(section, channels);
-      // Only the ones from this click: a channel may post in the meantime.
-      const visited = new Set(pending.map(([id]) => id));
-      pending = newChannels(channels).filter(([id]) => visited.has(id));
+      if (pending.length && !visited.size) await guidePause(GUIDE_SETTLE_MS);
     }
 
+    // Give back the dots of the channels YouTube still has as new.
+    paintGuide(channels);
     if (pending.length) {
-      status.textContent = `${pending.length} of ${guideCount(total)} still marked as new. Click again to continue.`;
+      showGuideState("problem", `${pending.length === 1 ? "1 channel is" : `${pending.length} channels are`} still marked as new. Click to try again.`);
       return;
     }
-    const done = total || cleared ? "All channels marked as seen." : "No channels with new videos.";
-    status.textContent = done;
-    setTimeout(() => { if (status.textContent === done) status.textContent = ""; }, 6000);
+    showGuideState("done", "All channels marked as seen.");
+    const done = guideState;
+    setTimeout(() => { if (guideState === done) showGuideState(""); }, GUIDE_DONE_MS);
   } catch (error) {
-    status.textContent = guideFailure(error);
-  } finally {
-    markingGuide = false;
-    button.ariaDisabled = "false";
-    status.ariaBusy = "false";
+    showGuideState("problem", guideFailure(error));
   }
 }
 
@@ -249,28 +286,16 @@ function addGuideButton(guide) {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.ytbCheck = "";
-    button.title = GUIDE_LABEL;
     button.setAttribute("aria-label", GUIDE_LABEL);
     const status = document.createElement("div");
     status.setAttribute("role", "status");
-    button.addEventListener("click", async event => {
-      if (!event.isTrusted || button.ariaDisabled === "true") return;
-      try {
-        if (!navigator.locks) {
-          await markGuide(button, status, section);
-          return;
-        }
-        await navigator.locks.request("youtubris-guide", { ifAvailable: true }, lock => {
-          if (lock) return markGuide(button, status, section);
-          status.textContent = "Already marking channels in another tab.";
-        });
-      } catch {
-        status.textContent = "Couldn’t mark the channels. Try again.";
-      }
+    button.addEventListener("click", event => {
+      if (event.isTrusted) markGuide();
     });
     header.before(actions);
     heading.append(header, button);
     actions.append(heading, status);
+    paintGuideButton(actions);
     new ResizeObserver(() => alignGuideButton(heading)).observe(heading);
   }
 }

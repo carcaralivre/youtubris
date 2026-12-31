@@ -83,7 +83,6 @@ html {
 
 .ytb-guide-actions {
   --ytb-text: var(--yt-sys-color-baseline--text-primary, var(--yt-spec-text-primary));
-  --ytb-text-secondary: var(--yt-sys-color-baseline--text-secondary, var(--yt-spec-text-secondary));
   --ytb-hover: var(--yt-sys-color-baseline--additive-background, var(--yt-spec-badge-chip-background));
   align-self: stretch;
   box-sizing: border-box;
@@ -140,15 +139,56 @@ html {
   outline-offset: -2px;
 }
 
-.ytb-guide-heading > button[aria-disabled="true"] {
-  opacity: .6;
+.ytb-guide-heading > button[data-ytb-check="busy"] {
   cursor: progress;
 }
 
-.ytb-guide-actions [role="status"]:not(:empty) {
-  margin: 4px 12px;
-  color: var(--ytb-text-secondary);
-  font-size: 1.2rem;
+.ytb-guide-heading > button[data-ytb-check="busy"]::before {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  transform: none;
+  animation: ytb-spin .8s linear infinite;
+}
+
+.ytb-guide-heading > button[data-ytb-check="done"] {
+  color: #107516;
+}
+
+html[dark] .ytb-guide-heading > button[data-ytb-check="done"] {
+  color: #2ba640;
+}
+
+.ytb-guide-heading > button[data-ytb-check="problem"]::before {
+  content: "!";
+  width: auto;
+  height: auto;
+  border: 0;
+  transform: none;
+  font: 700 1.8rem/1 Roboto, Arial, sans-serif;
+}
+
+@keyframes ytb-spin {
+  to { rotate: 1turn; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ytb-guide-heading > button[data-ytb-check="busy"]::before {
+    animation-duration: 4s;
+  }
+}
+
+/* For screen readers only: on screen, the button says it all. */
+.ytb-guide-actions [role="status"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Miniplayer button (player.js). The miniplayer doesn't open from full screen. */
