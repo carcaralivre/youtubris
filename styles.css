@@ -136,6 +136,15 @@ html {
   background: transparent;
   color: var(--ytb-text-secondary);
   cursor: pointer;
+  transition: opacity .1s;
+}
+
+/* Out of the way until the pointer or the keyboard gets to the title. It stays while
+   it has something to tell, and on touch screens, which have no hover. */
+@media (hover: hover) {
+  .ytb-guide-heading:not(:hover, :has(:focus-visible)) > button[data-ytb-check=""] {
+    opacity: 0;
+  }
 }
 
 .ytb-guide-heading > button > svg {
