@@ -213,27 +213,42 @@ function guideFixture({ consent = true, blockedStatus, failId, slowId, clock, la
   };
   const store = data => layout === "classic" ? { data } : { polymerController: { data } };
   const group = { wrappedJSObject: store(structuredClone(items()[1].guideCollapsibleEntryRenderer)) };
+  // The newer menu draws the first channels from a list of its own.
+  const list = { wrappedJSObject: store({ sectionItems: structuredClone(items()) }) };
   const row = { wrappedJSObject: store(structuredClone(entries[0])) };
   const dataOf = element => (element.wrappedJSObject.polymerController ?? element.wrappedJSObject).data;
   const calls = [];
   const timers = [];
   const seen = [];
   let guides = 0;
+  const status = {};
+  const button = { dataset: {} };
+  const states = [];
+  const actions = { querySelector: selector => {
+    if (selector.includes("status")) return status;
+    return button;
+  } };
+  Object.defineProperty(button.dataset, "ytbCheck", { get: () => states.at(-1), set: state => states.push(state) });
   const config = {
     INNERTUBE_CONTEXT: { client: { clientVersion: "fixture" } }, LOGGED_IN: true,
   };
   const context = load("../guide.js", {
     window: { wrappedJSObject: { ytcfg: { get: key => config[key] } } },
     location: { origin: "https://www.youtube.com" },
-    document: { documentElement: {}, cookie: "SAPISID=fixture", querySelectorAll: () => [] },
+    document: { documentElement: {}, cookie: "SAPISID=fixture", querySelectorAll: selector =>
+      selector.includes("guide-actions") ? [actions] :
+      selector.includes("collapsible") ? [list, group] :
+      selector.includes("guide-entry") ? [row] : [] },
     MutationObserver: class { observe() {} },
     browser: { runtime: { sendMessage: async () => consent } },
     TextEncoder, crypto: webcrypto, AbortSignal, cloneInto: structuredClone,
     console: { warn() {} },
-    // Pauses end at once; the timer that clears the message is kept.
-    setTimeout: (callback, ms) => { if (ms === 6000) timers.push(callback); else queueMicrotask(callback); },
+    // Pauses end at once; the timer that brings the check back is kept.
+    setTimeout: (callback, ms) => { if (ms === 2500) timers.push(callback); else queueMicrotask(callback); },
     Date: clock ? { now: clock } : Date,
-    fetch: async (url, options) => {
+    fetch: async (address, options) => {
+      const url = address.split("?")[0];
+      assert.match(address, /[?&]fields=./);
       const body = JSON.parse(options.body);
       calls.push([url, body]);
       if (url.endsWith("/guide")) {
@@ -248,11 +263,8 @@ function guideFixture({ consent = true, blockedStatus, failId, slowId, clock, la
       return { ok: true, json: async () => ({}) };
     },
   });
-  const status = {};
-  const button = {};
-  const section = { querySelectorAll: selector => selector.includes("collapsible") ? [group] : [row] };
   const requests = () => calls.map(([url, body]) => body.params ?? url.split("/").at(-1));
-  return { calls, requests, timers, status, button, group, row, dataOf, run: () => context.markGuide(button, status, section) };
+  return { calls, requests, timers, status, states, button, group, list, row, dataOf, run: () => context.markGuide() };
 }
 
 test("guide requires consent before making requests", async () => {
@@ -270,12 +282,12 @@ test("guide includes collapsed channels and refreshes only confirmed entries", a
   const guide = guideFixture({ blockedStatus: 503, failId: "C" });
   const data = guide.dataOf(guide.group);
   await guide.run();
-  assert.deepEqual(guide.requests(), ["guide", "A", "B", "C", "guide", "C", "guide", "C", "guide"]);
+  assert.deepEqual(guide.requests(), ["guide", "A", "B", "C", "guide", "C", "C"]);
   assert.equal(guide.calls[2][1].context.clickTracking.clickTrackingParams, "B");
   assert.deepEqual(groupStyles(guide), [SEEN, NEW]);
   // Replacing the group's data would leave the menu half expanded.
   assert.equal(guide.dataOf(guide.group), data);
-  assert.equal(guide.status.textContent, "1 of 3 channels still marked as new. Click again to continue.");
+  assert.equal(guide.status.textContent, "1 channel is still marked as new. Click to try again.");
   assert.equal(guide.button.ariaDisabled, "false");
 });
 
@@ -286,6 +298,23 @@ test("guide reads subscriptions from the unified menu and refreshes controller d
   assert.equal(guide.status.textContent, "All channels marked as seen.");
   assert.equal(guide.dataOf(guide.row).presentationStyle, SEEN);
   assert.deepEqual(groupStyles(guide), [SEEN, SEEN]);
+  // The list behind the rows too, or the dots would come back.
+  const [first, more] = guide.dataOf(guide.list).sectionItems;
+  assert.equal(first.guideEntryRenderer.presentationStyle, SEEN);
+  assert.equal(more.guideCollapsibleEntryRenderer.expandableItems[1].guideEntryRenderer.presentationStyle, SEEN);
+});
+
+test("guide shows its progress in the button and ignores clicks meanwhile", async () => {
+  const guide = guideFixture();
+  const first = guide.run();
+  assert.equal(guide.button.dataset.ytbCheck, "busy");
+  assert.equal(guide.button.ariaDisabled, "true");
+  await Promise.all([first, guide.run()]);
+  assert.deepEqual(guide.requests(), ["guide", "A", "B", "C", "guide"]);
+  assert.deepEqual(guide.states, ["busy", "done"]);
+  guide.timers.forEach(callback => callback());
+  assert.equal(guide.button.dataset.ytbCheck, "");
+  assert.equal(guide.button.title, "Mark all as seen");
 });
 
 test("guide goes back to a channel whose visit failed", async () => {
@@ -298,6 +327,8 @@ test("guide goes back to a channel whose visit failed", async () => {
 test("guide waits for YouTube to register the visits", async () => {
   const guide = guideFixture({ lag: 1 });
   await guide.run();
+  // It checks again instead of repeating the visits.
+  assert.deepEqual(guide.requests(), ["guide", "A", "B", "C", "guide", "guide"]);
   assert.equal(guide.status.textContent, "All channels marked as seen.");
   assert.deepEqual(groupStyles(guide), [SEEN, SEEN]);
 });
@@ -309,8 +340,6 @@ test("guide clears dots YouTube already considers seen", async () => {
   await guide.run();
   assert.equal(guide.dataOf(guide.row).presentationStyle, SEEN);
   assert.equal(guide.status.textContent, "All channels marked as seen.");
-  await guide.run();
-  assert.equal(guide.status.textContent, "No channels with new videos.");
 });
 
 test("guide confirms the visited channels when time runs out", async () => {
@@ -318,10 +347,10 @@ test("guide confirms the visited channels when time runs out", async () => {
   const guide = guideFixture({ clock: () => (now += 30000) });
   await guide.run();
   assert.equal(guide.requests().at(-1), "guide");
-  assert.match(guide.status.textContent, /^\d of 3 channels still marked as new/);
+  assert.match(guide.status.textContent, /still marked as new/);
 });
 
-test("guide clears the success message but keeps problems on screen", async () => {
+test("guide keeps problems on the button", async () => {
   const done = guideFixture();
   await done.run();
   done.timers.forEach(callback => callback());
@@ -329,6 +358,7 @@ test("guide clears the success message but keeps problems on screen", async () =
   const failed = guideFixture({ slowId: "A" });
   await failed.run();
   assert.equal(failed.timers.length, 0);
+  assert.equal(failed.button.dataset.ytbCheck, "problem");
 });
 
 test("guide says so when YouTube changes the menu again", async () => {
@@ -343,7 +373,7 @@ test("guide stops on authorization errors and rate limits", async () => {
   for (const blockedStatus of [401, 403, 429]) {
     const guide = guideFixture({ blockedStatus, failId: "B" });
     await guide.run();
-    assert.deepEqual(guide.requests(), ["guide", "A", "B"]);
+    assert.deepEqual(guide.requests(), ["guide", "A", "B", "C"]);
     assert.match(guide.status.textContent, blockedStatus === 429 ? /limiting requests/ : /Sign in/);
     assert.equal(guide.button.ariaDisabled, "false");
   }
