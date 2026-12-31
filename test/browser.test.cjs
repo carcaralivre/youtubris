@@ -68,8 +68,8 @@ test("in Firefox", { skip: missing && !process.env.CI && "geckodriver not found"
 
   await t.test("the check follows the theme, lines up with the dots and keeps the focus", async () => {
     await show(`<style>
-        html { --yt-sys-color-baseline--text-primary: rgb(15, 15, 15); font-size: 10px; }
-        html[dark] { --yt-sys-color-baseline--text-primary: rgb(241, 241, 241); }
+        html { --yt-sys-color-baseline--text-secondary: rgb(15, 15, 15); font-size: 10px; }
+        html[dark] { --yt-sys-color-baseline--text-secondary: rgb(241, 241, 241); }
         ytd-guide-section-renderer { display: block; width: 220px; }
         ytd-guide-entry-renderer { display: flex; justify-content: space-between; }
         #newness-dot { width: 4px; height: 4px; margin-right: 20px; }

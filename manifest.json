@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Youtubris",
-  "version": "2.4",
+  "version": "2.5",
   "description": "Clean up YouTube and keep track of the videos you’ve watched.",
   "browser_specific_settings": {
     "gecko": {

@@ -198,7 +198,7 @@ async function visitChannels(request, channels, late) {
   return visited;
 }
 
-// The button shows how it is going: "" (a check), "busy", "done" or "problem".
+// The button shows how it is going: "" (two checks), "busy", "done" or "problem".
 // The message is its tooltip, and what screen readers announce.
 let guideState = { state: "", message: "" };
 
@@ -265,6 +265,17 @@ async function markGuide() {
 
 const GUIDE_LINK = 'a[href="/feed/subscriptions"]';
 
+// Two checks, as in "mark all as read": a single one looks like the menu's arrows.
+function guideIcon() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M1.5 12.5l5 5L17 7M12 17l.5.5L23 7");
+  svg.append(path);
+  return svg;
+}
+
 function addGuideButton(guide) {
   for (const link of guide.querySelectorAll(GUIDE_LINK)) {
     const section = link.closest(GUIDE_SECTION);
@@ -287,6 +298,7 @@ function addGuideButton(guide) {
     button.type = "button";
     button.dataset.ytbCheck = "";
     button.setAttribute("aria-label", GUIDE_LABEL);
+    button.append(guideIcon());
     const status = document.createElement("div");
     status.setAttribute("role", "status");
     button.addEventListener("click", event => {
@@ -300,7 +312,7 @@ function addGuideButton(guide) {
   }
 }
 
-// Center the check over the column of new-content dots.
+// In the classic menu, center the button over the column of new-content dots.
 function alignGuideButton(heading) {
   const section = heading.closest(GUIDE_SECTION);
   const dot = section?.querySelector("ytd-guide-entry-renderer[line-end-style=dot] #newness-dot");
